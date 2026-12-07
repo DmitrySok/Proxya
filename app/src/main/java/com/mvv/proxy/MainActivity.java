@@ -1,12 +1,13 @@
 package com.mvv.proxy;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
-import android.content.DialogInterface;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -23,18 +24,15 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
-import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -44,25 +42,27 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     private static final int REQ_VPN = 1;
     private static final String[] SCHEMES = {"socks5", "socks4", "http", "https"};
+    private static final String[] SCHEME_TITLES = {"SOCKS5", "SOCKS4", "HTTP", "HTTPS"};
     private static final String[] MODES = {"selected", "all", "except"};
     private static final String[] MODE_TITLES = {
             "Только сайты из списка", "Всё через прокси", "Всё, кроме сайтов из списка"};
 
-    private static final int BG_TOP = 0xFF0E1224, BG_BOTTOM = 0xFF1A1F3C, CARD = 0xFF1B2040;
-    private static final int MUTED = 0xFF9AA3C7, GREEN = 0xFF22E3A5, AMBER = 0xFFFFB84D;
-
     private PowerButton power;
-    private TextView status, subStatus, gear, sitesCount, logLink, logView;
-    private TextView serverTitleView, serverSubView, serverEdit;
-    private LinearLayout settingsCard, logCard;
-    private EditText quickSite, sites;
-    private RadioGroup modeGroup;
-    private final int[] modeIds = new int[3];
-    private CheckBox bypassLocal, blockOnFail;
+    private TextView status, subStatus, gear, logLink, logView, serversHint, sitesEmpty;
+    private LinearLayout settingsCard, logCard, serverList;
+    private FlowLayout chips;
+    private EditText siteInput;
+    private Switch bypassLocal, blockOnFail;
+    private final TextView[] modeRows = new TextView[3];
+
+    private final List<String> siteList = new ArrayList<>();
+    private int modeIndex;
+    private boolean loading;
 
     private boolean settingsOpen, logOpen;
     private boolean pending, sawStarting;
     private long pendingSince;
+    private String lastSig = "";
     private final Set<String> lookupTried = new HashSet<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -73,14 +73,7 @@ public class MainActivity extends Activity {
         }
     };
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-
-    private GradientDrawable round(int color, int radiusDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(radiusDp));
-        return g;
-    }
+    private int dp(int v) { return Ui.dp(this, v); }
 
     private LinearLayout.LayoutParams matchWrap() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -95,47 +88,28 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(CARD, 18));
+        c.setBackground(Ui.shape(this, Ui.CARD, 18, Ui.LINE, 1));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         return c;
     }
 
-    private TextView label(String t) {
-        TextView v = new TextView(this);
-        v.setText(t);
-        v.setTextSize(12);
-        v.setTextColor(MUTED);
-        v.setPadding(0, dp(12), 0, dp(2));
-        return v;
-    }
-
-    private EditText edit(String hint, int type) {
-        EditText e = new EditText(this);
-        e.setHint(hint);
-        e.setInputType(type);
-        e.setSingleLine(true);
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0xFF6B7499);
-        return e;
-    }
-
-    private Button pill(String text, int sizeSp) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(sizeSp);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(BG_TOP);
-        b.setBackground(round(GREEN, 22));
-        b.setPadding(dp(12), 0, dp(12), 0);
-        return b;
+    private Switch toggleRow(String text) {
+        Switch s = new Switch(this);
+        s.setText(text);
+        s.setTextSize(14);
+        s.setTextColor(Ui.TEXT);
+        s.setPadding(0, dp(10), 0, dp(10));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(states, new int[]{Ui.GREEN, 0xFF8A93B8}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{0x6622E3A5, 0x55000000}));
+        return s;
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(BG_TOP);
-        getWindow().setNavigationBarColor(BG_BOTTOM);
+        getWindow().setStatusBarColor(Ui.BG_TOP);
+        getWindow().setNavigationBarColor(Ui.BG_BOTTOM);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -145,20 +119,11 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("Proxy VPN");
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(Color.WHITE);
-        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        gear = new TextView(this);
-        gear.setText("⚙");
-        gear.setTextSize(26);
-        gear.setTextColor(MUTED);
+        header.addView(Ui.text(this, "MVV proxy", 22, Ui.TEXT, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        gear = Ui.text(this, "⚙", 26, Ui.MUTED, false);
         gear.setPadding(dp(12), dp(4), dp(4), dp(4));
-        gear.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setSettingsOpen(!settingsOpen); }
-        });
+        gear.setOnClickListener(v -> setSettingsOpen(!settingsOpen));
         header.addView(gear);
         root.addView(header, matchWrap());
 
@@ -167,156 +132,108 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(280), dp(280));
         pl.gravity = Gravity.CENTER_HORIZONTAL;
         pl.topMargin = dp(10);
-        power.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { onToggle(); }
-        });
+        power.setOnClickListener(v -> onToggle());
         root.addView(power, pl);
 
-        status = new TextView(this);
-        status.setTextSize(24);
-        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status = Ui.text(this, "", 24, Ui.TEXT, true);
         status.setGravity(Gravity.CENTER);
         root.addView(status, matchWrap());
 
-        subStatus = new TextView(this);
-        subStatus.setTextSize(13);
-        subStatus.setTextColor(MUTED);
+        subStatus = Ui.text(this, "", 13, Ui.MUTED, false);
         subStatus.setGravity(Gravity.CENTER);
         subStatus.setPadding(0, dp(4), 0, dp(4));
         root.addView(subStatus, matchWrap());
 
-        /* выбранный сервер */
-        LinearLayout serverCard = card();
-        serverCard.setOrientation(LinearLayout.HORIZONTAL);
-        serverCard.setGravity(Gravity.CENTER_VERTICAL);
-        serverCard.setClickable(true);
-        serverCard.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPicker(); }
-        });
-        LinearLayout serverText = new LinearLayout(this);
-        serverText.setOrientation(LinearLayout.VERTICAL);
-        serverTitleView = new TextView(this);
-        serverTitleView.setTextSize(18);
-        serverTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-        serverTitleView.setTextColor(Color.WHITE);
-        serverSubView = new TextView(this);
-        serverSubView.setTextSize(12);
-        serverSubView.setTextColor(MUTED);
-        serverText.addView(serverTitleView);
-        serverText.addView(serverSubView);
-        serverCard.addView(serverText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        serverEdit = new TextView(this);
-        serverEdit.setText("✎");
-        serverEdit.setTextSize(22);
-        serverEdit.setTextColor(MUTED);
-        serverEdit.setPadding(dp(16), dp(6), dp(4), dp(6));
-        serverEdit.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Servers.Server s = Servers.selected(MainActivity.this);
-                if (s != null) editServer(s);
-            }
-        });
-        serverCard.addView(serverEdit);
-        root.addView(serverCard, cardParams());
+        /* серверы */
+        LinearLayout.LayoutParams sl = matchWrap();
+        sl.topMargin = dp(10);
+        root.addView(Ui.label(this, "СЕРВЕРЫ"), sl);
 
-        /* быстрое добавление сайта */
-        LinearLayout quick = card();
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        quickSite = edit("Добавить сайт, например youtube.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        quickSite.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        quickSite.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                addSite();
-                return true;
-            }
-        });
-        row.addView(quickSite, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button add = pill("+", 20);
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { addSite(); }
-        });
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(48), dp(44));
-        al.leftMargin = dp(10);
-        row.addView(add, al);
-        quick.addView(row, matchWrap());
-        sitesCount = new TextView(this);
-        sitesCount.setTextSize(12);
-        sitesCount.setTextColor(MUTED);
-        sitesCount.setPadding(0, dp(8), 0, 0);
-        quick.addView(sitesCount);
-        root.addView(quick, cardParams());
+        serverList = new LinearLayout(this);
+        serverList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(serverList, matchWrap());
+
+        Button addServer = Ui.ghost(this, "＋  Добавить сервер", Ui.GREEN);
+        LinearLayout.LayoutParams asl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        asl.topMargin = dp(2);
+        addServer.setOnClickListener(v -> showServerDialog(null));
+        root.addView(addServer, asl);
 
         /* настройки (скрыты) */
         settingsCard = card();
         settingsCard.setVisibility(View.GONE);
 
-        settingsCard.addView(label("Что пускать через прокси"));
-        modeGroup = new RadioGroup(this);
+        settingsCard.addView(Ui.label(this, "ЧТО ПУСКАТЬ ЧЕРЕЗ ПРОКСИ"));
         for (int i = 0; i < MODES.length; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setText(MODE_TITLES[i]);
-            rb.setTextColor(Color.WHITE);
-            rb.setId(View.generateViewId());
-            modeIds[i] = rb.getId();
-            modeGroup.addView(rb);
+            final int idx = i;
+            TextView t = Ui.text(this, "", 14, Ui.MUTED, false);
+            t.setPadding(dp(14), dp(12), dp(14), dp(12));
+            t.setOnClickListener(v -> {
+                modeIndex = idx;
+                styleModes();
+                saveSettings();
+            });
+            modeRows[i] = t;
+            LinearLayout.LayoutParams ml = matchWrap();
+            ml.bottomMargin = dp(8);
+            settingsCard.addView(t, ml);
         }
-        settingsCard.addView(modeGroup);
 
-        settingsCard.addView(label("Список сайтов (по одному в строке)"));
-        sites = new EditText(this);
-        sites.setHint("youtube.com\ntwitter.com");
-        sites.setTextColor(Color.WHITE);
-        sites.setHintTextColor(0xFF6B7499);
-        sites.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_VARIATION_URI);
-        sites.setMinLines(4);
-        sites.setGravity(Gravity.TOP | Gravity.START);
-        settingsCard.addView(sites);
+        settingsCard.addView(Ui.label(this, "САЙТЫ"));
+        LinearLayout siteRow = new LinearLayout(this);
+        siteRow.setOrientation(LinearLayout.HORIZONTAL);
+        siteRow.setGravity(Gravity.CENTER_VERTICAL);
+        siteInput = Ui.field(this, "youtube.com", Ui.urlInput());
+        siteInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        siteInput.setOnEditorActionListener((TextView v, int actionId, KeyEvent e) -> {
+            addSite();
+            return true;
+        });
+        siteRow.addView(siteInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button addSiteBtn = Ui.primary(this, "+", 20);
+        addSiteBtn.setPadding(0, 0, 0, 0);
+        addSiteBtn.setOnClickListener(v -> addSite());
+        LinearLayout.LayoutParams abl = new LinearLayout.LayoutParams(dp(48), dp(46));
+        abl.leftMargin = dp(10);
+        siteRow.addView(addSiteBtn, abl);
+        settingsCard.addView(siteRow, matchWrap());
 
-        bypassLocal = new CheckBox(this);
-        bypassLocal.setText("Локальные адреса — напрямую");
-        bypassLocal.setTextColor(Color.WHITE);
+        chips = new FlowLayout(this, dp(8), dp(8));
+        chips.setPadding(0, dp(12), 0, 0);
+        settingsCard.addView(chips, matchWrap());
+        sitesEmpty = Ui.text(this, "Список пуст — добавьте сайты выше", 12, Ui.HINT, false);
+        sitesEmpty.setPadding(0, dp(10), 0, 0);
+        settingsCard.addView(sitesEmpty);
+
+        settingsCard.addView(Ui.label(this, "ПАРАМЕТРЫ"));
+        bypassLocal = toggleRow("Локальные адреса — напрямую");
         settingsCard.addView(bypassLocal);
-
-        blockOnFail = new CheckBox(this);
-        blockOnFail.setText("Блокировать, если прокси недоступен");
-        blockOnFail.setTextColor(Color.WHITE);
+        blockOnFail = toggleRow("Блокировать, если прокси недоступен");
         settingsCard.addView(blockOnFail);
 
-        Button tile = pill("Добавить плитку в шторку", 14);
-        tile.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { addTile(); }
-        });
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        Button tile = Ui.ghost(this, "Добавить плитку в шторку", Ui.GREEN);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         tl.topMargin = dp(14);
+        tile.setOnClickListener(v -> addTile());
         settingsCard.addView(tile, tl);
 
         root.addView(settingsCard, cardParams());
 
         /* журнал (скрыт) */
-        logLink = new TextView(this);
-        logLink.setText("Показать журнал");
-        logLink.setTextColor(MUTED);
-        logLink.setTextSize(13);
+        logLink = Ui.text(this, "Показать журнал", 13, Ui.MUTED, false);
         logLink.setGravity(Gravity.CENTER);
         logLink.setPadding(0, dp(18), 0, dp(6));
-        logLink.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                logOpen = !logOpen;
-                logLink.setText(logOpen ? "Скрыть журнал" : "Показать журнал");
-                showHide(logCard, logOpen);
-            }
+        logLink.setOnClickListener(v -> {
+            logOpen = !logOpen;
+            logLink.setText(logOpen ? "Скрыть журнал" : "Показать журнал");
+            showHide(logCard, logOpen);
         });
         root.addView(logLink, matchWrap());
 
         logCard = card();
         logCard.setVisibility(View.GONE);
-        logView = new TextView(this);
+        logView = Ui.text(this, "", 11, 0xFFC9CEE8, false);
         logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextSize(11);
-        logView.setTextColor(0xFFC9CEE8);
         logView.setTextIsSelectable(true);
         logCard.addView(logView);
         root.addView(logCard, matchWrap());
@@ -324,21 +241,21 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{BG_TOP, BG_BOTTOM}));
+                new int[]{Ui.BG_TOP, Ui.BG_BOTTOM}));
         sv.addView(root);
         setContentView(sv);
 
         load();
+        bypassLocal.setOnCheckedChangeListener((b, c) -> saveSettings());
+        blockOnFail.setOnCheckedChangeListener((b, c) -> saveSettings());
 
         if (savedInstanceState == null) {
-            handler.post(new Runnable() {
-                @Override public void run() {
-                    if (getIntent().getBooleanExtra("autostart", false)) {
-                        getIntent().removeExtra("autostart");
-                        onToggle();
-                    } else if (Servers.selected(MainActivity.this) == null) {
-                        editServer(null);   // первый запуск: сразу предлагаем добавить сервер
-                    }
+            handler.post(() -> {
+                if (getIntent().getBooleanExtra("autostart", false)) {
+                    getIntent().removeExtra("autostart");
+                    onToggle();
+                } else if (Servers.selected(MainActivity.this) == null) {
+                    showServerDialog(null);   // первый запуск: сразу предлагаем добавить сервер
                 }
             });
         }
@@ -360,7 +277,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         handler.removeCallbacks(tick);
-        save();
         super.onPause();
     }
 
@@ -370,10 +286,8 @@ public class MainActivity extends Activity {
             v.setVisibility(View.VISIBLE);
             v.animate().alpha(1f).setDuration(220).start();
         } else {
-            v.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
-                @Override public void run() {
-                    if (v == settingsCard ? !settingsOpen : !logOpen) v.setVisibility(View.GONE);
-                }
+            v.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+                if (v == settingsCard ? !settingsOpen : !logOpen) v.setVisibility(View.GONE);
             }).start();
         }
     }
@@ -386,126 +300,204 @@ public class MainActivity extends Activity {
 
     /* ───────── серверы ───────── */
 
+    private String serverName(Servers.Server s, int index) {
+        if (!s.country.isEmpty()) return GeoIp.countryName(s.country);
+        return "Сервер " + (index + 1);
+    }
+
     private String serverTitle(Servers.Server s, int index) {
-        if (!s.country.isEmpty()) return GeoIp.flag(s.country) + "  " + GeoIp.countryName(s.country);
-        return "🌐  Сервер " + (index + 1);
+        String flag = s.country.isEmpty() ? "🌐" : GeoIp.flag(s.country);
+        return flag + "  " + serverName(s, index);
     }
 
-    private void showPicker() {
-        final List<Servers.Server> l = Servers.list(this);
-        Servers.Server sel = Servers.selected(this);
-        final String[] items = new String[l.size() + 1];
-        for (int i = 0; i < l.size(); i++) {
-            Servers.Server s = l.get(i);
-            items[i] = serverTitle(s, i) + (sel != null && s.id.equals(sel.id) ? "   ✓" : "");
+    private View serverItem(final Servers.Server s, int index, final boolean selected) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(6), dp(12));
+        row.setBackground(Ui.ripple(this,
+                Ui.shape(this, Ui.CARD, 16, selected ? Ui.GREEN : Ui.LINE, selected ? 2 : 1), 16));
+        row.setClickable(true);
+        row.setOnClickListener(v -> {
+            Servers.select(this, s.id);
+            if (ProxyVpnService.running) {
+                Toast.makeText(this, "Сервер сменится после перезапуска VPN", Toast.LENGTH_SHORT).show();
+            }
+            lastSig = "";
+            refresh();
+        });
+
+        TextView flag = Ui.text(this, s.country.isEmpty() ? "🌐" : GeoIp.flag(s.country), 26, Ui.TEXT, false);
+        flag.setGravity(Gravity.CENTER);
+        row.addView(flag, new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Ui.text(this, serverName(s, index), 16, Ui.TEXT, true));
+        col.addView(Ui.text(this, s.scheme.toUpperCase(Locale.ROOT)
+                + (selected ? " · выбран" : ""), 12, selected ? Ui.GREEN : Ui.MUTED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView edit = Ui.text(this, "✎", 20, Ui.MUTED, false);
+        edit.setGravity(Gravity.CENTER);
+        edit.setOnClickListener(v -> showServerDialog(s));
+        row.addView(edit, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        return row;
+    }
+
+    private void rebuildServers(List<Servers.Server> list, Servers.Server sel) {
+        StringBuilder sb = new StringBuilder(sel == null ? "-" : sel.id);
+        for (Servers.Server s : list) sb.append('|').append(s.id).append(s.country).append(s.scheme).append(s.port);
+        String sig = sb.toString();
+        if (sig.equals(lastSig)) return;
+        lastSig = sig;
+        serverList.removeAllViews();
+        if (list.isEmpty()) {
+            TextView h = Ui.text(this, "Серверов пока нет", 13, Ui.HINT, false);
+            h.setPadding(0, dp(4), 0, dp(10));
+            serverList.addView(h);
+            return;
         }
-        items[l.size()] = "＋  Добавить сервер";
-        new AlertDialog.Builder(this)
-                .setTitle("Сервер")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        if (which < l.size()) {
-                            Servers.select(MainActivity.this, l.get(which).id);
-                            if (ProxyVpnService.running) {
-                                Toast.makeText(MainActivity.this,
-                                        "Сервер сменится после перезапуска VPN", Toast.LENGTH_SHORT).show();
-                            }
-                            refresh();
-                        } else {
-                            editServer(null);
-                        }
-                    }
-                })
-                .show();
+        for (int i = 0; i < list.size(); i++) {
+            Servers.Server s = list.get(i);
+            LinearLayout.LayoutParams lp = matchWrap();
+            lp.bottomMargin = dp(8);
+            serverList.addView(serverItem(s, i, sel != null && s.id.equals(sel.id)), lp);
+        }
     }
 
-    private void editServer(final Servers.Server existing) {
+    private void showServerDialog(final Servers.Server existing) {
         final boolean isNew = existing == null;
         final Servers.Server s = isNew ? new Servers.Server() : existing;
+        final Dialog[] dref = new Dialog[1];
 
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(22), dp(8), dp(22), dp(8));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(20), dp(20), dp(16));
+        box.addView(Ui.text(this, isNew ? "Новый сервер" : "Сервер", 20, Ui.TEXT, true));
 
-        form.addView(label("Тип прокси"));
-        final Spinner sch = new Spinner(this);
-        sch.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, SCHEMES));
-        for (int i = 0; i < SCHEMES.length; i++) if (SCHEMES[i].equals(s.scheme)) sch.setSelection(i);
-        form.addView(sch);
+        box.addView(Ui.label(this, "ТИП ПРОКСИ"));
+        final int[] sch = {0};
+        for (int i = 0; i < SCHEMES.length; i++) if (SCHEMES[i].equals(s.scheme)) sch[0] = i;
+        final TextView[] sc = new TextView[SCHEMES.length];
+        final Runnable restyle = () -> {
+            for (int i = 0; i < sc.length; i++) {
+                boolean on = i == sch[0];
+                sc[i].setBackground(Ui.shape(this, on ? Ui.GREEN : Ui.FIELD, 12, Ui.LINE, on ? 0 : 1));
+                sc[i].setTextColor(on ? Ui.BG_TOP : Ui.MUTED);
+            }
+        };
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < SCHEMES.length; i++) {
+            final int idx = i;
+            TextView t = Ui.text(this, SCHEME_TITLES[i], 12, Ui.MUTED, true);
+            t.setGravity(Gravity.CENTER);
+            t.setOnClickListener(v -> { sch[0] = idx; restyle.run(); });
+            sc[i] = t;
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            if (i > 0) cl.leftMargin = dp(6);
+            chipRow.addView(t, cl);
+        }
+        restyle.run();
+        box.addView(chipRow, matchWrap());
 
-        form.addView(label("Адрес сервера"));
-        final EditText h = edit("example.com или 1.2.3.4", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(Ui.label(this, "АДРЕС СЕРВЕРА"));
+        final EditText h = Ui.field(this, "example.com или 1.2.3.4", Ui.urlInput());
         h.setText(s.host);
-        form.addView(h);
+        box.addView(h);
 
-        form.addView(label("Порт"));
-        final EditText p = edit("1080", InputType.TYPE_CLASS_NUMBER);
+        box.addView(Ui.label(this, "ПОРТ"));
+        final EditText p = Ui.field(this, "1080", InputType.TYPE_CLASS_NUMBER);
         p.setText(String.valueOf(s.port));
-        form.addView(p);
+        box.addView(p);
 
-        form.addView(label("Логин (необязательно)"));
-        final EditText u = edit("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        box.addView(Ui.label(this, "ЛОГИН (НЕОБЯЗАТЕЛЬНО)"));
+        final EditText u = Ui.field(this, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         u.setText(s.user);
-        form.addView(u);
+        box.addView(u);
 
-        form.addView(label("Пароль (необязательно)"));
-        final EditText pw = edit("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(Ui.label(this, "ПАРОЛЬ (НЕОБЯЗАТЕЛЬНО)"));
+        final EditText pw = Ui.field(this, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pw.setText(s.pass);
-        form.addView(pw);
+        box.addView(pw);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
+        final TextView err = Ui.text(this, "", 12, Ui.RED, false);
+        err.setPadding(0, dp(10), 0, 0);
+        err.setVisibility(View.GONE);
+        box.addView(err);
 
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(isNew ? "Новый сервер" : "Сервер")
-                .setView(scroll)
-                .setPositiveButton("Сохранить", null)
-                .setNegativeButton("Отмена", null);
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.CENTER_VERTICAL);
         if (!isNew) {
-            b.setNeutralButton("Удалить", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    Servers.delete(MainActivity.this, s.id);
-                    Toast.makeText(MainActivity.this, "Сервер удалён", Toast.LENGTH_SHORT).show();
+            final Button del = Ui.ghost(this, "Удалить", Ui.RED);
+            final boolean[] armed = {false};
+            del.setOnClickListener(v -> {
+                if (!armed[0]) {
+                    armed[0] = true;
+                    del.setText("Точно удалить?");
+                } else {
+                    Servers.delete(this, s.id);
+                    dref[0].dismiss();
+                    lastSig = "";
                     refresh();
+                    Toast.makeText(this, "Сервер удалён", Toast.LENGTH_SHORT).show();
                 }
             });
+            btns.addView(del, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         }
-        final AlertDialog dlg = b.create();
-        dlg.show();
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                String hv = h.getText().toString().trim();
-                if (hv.isEmpty()) { h.setError("Укажите адрес"); return; }
-                int pt;
-                try { pt = Integer.parseInt(p.getText().toString().trim()); } catch (NumberFormatException e) { pt = -1; }
-                if (pt < 1 || pt > 65535) { p.setError("Порт от 1 до 65535"); return; }
-
-                boolean addrChanged = isNew || !hv.equals(s.host);
-                s.scheme = SCHEMES[sch.getSelectedItemPosition()];
-                s.host = hv;
-                s.port = pt;
-                s.user = u.getText().toString();
-                s.pass = pw.getText().toString();
-                if (addrChanged) s.country = "";
-                Servers.upsert(MainActivity.this, s, isNew);
-                if (addrChanged) lookupTried.remove(s.id);
-                dlg.dismiss();
-                refresh();
-                if (ProxyVpnService.running) {
-                    Toast.makeText(MainActivity.this,
-                            "Изменения применятся после перезапуска VPN", Toast.LENGTH_SHORT).show();
-                }
+        btns.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        Button cancel = Ui.ghost(this, "Отмена", Ui.MUTED);
+        cancel.setOnClickListener(v -> dref[0].dismiss());
+        LinearLayout.LayoutParams cnl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        cnl.rightMargin = dp(8);
+        btns.addView(cancel, cnl);
+        Button save = Ui.primary(this, "Сохранить", 15);
+        save.setOnClickListener(v -> {
+            String hv = h.getText().toString().trim();
+            if (hv.isEmpty()) {
+                err.setText("Укажите адрес сервера");
+                err.setVisibility(View.VISIBLE);
+                return;
+            }
+            int pt;
+            try { pt = Integer.parseInt(p.getText().toString().trim()); } catch (NumberFormatException e) { pt = -1; }
+            if (pt < 1 || pt > 65535) {
+                err.setText("Порт должен быть от 1 до 65535");
+                err.setVisibility(View.VISIBLE);
+                return;
+            }
+            boolean addrChanged = isNew || !hv.equals(s.host);
+            s.scheme = SCHEMES[sch[0]];
+            s.host = hv;
+            s.port = pt;
+            s.user = u.getText().toString();
+            s.pass = pw.getText().toString();
+            if (addrChanged) s.country = "";
+            Servers.upsert(this, s, isNew);
+            if (addrChanged) lookupTried.remove(s.id);
+            dref[0].dismiss();
+            lastSig = "";
+            refresh();
+            if (ProxyVpnService.running) {
+                Toast.makeText(this, "Изменения применятся после перезапуска VPN", Toast.LENGTH_SHORT).show();
             }
         });
+        btns.addView(save, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        LinearLayout.LayoutParams bl = matchWrap();
+        bl.topMargin = dp(18);
+        box.addView(btns, bl);
+
+        dref[0] = Ui.dialog(this, box);
+        dref[0].show();
     }
 
     private void startLookup(final String id, final String host) {
-        final android.content.Context app = getApplicationContext();
-        Thread t = new Thread(new Runnable() {
-            @Override public void run() {
-                String code = GeoIp.lookup(host);
-                if (code != null) Servers.setCountry(app, id, code);
-            }
+        final Context app = getApplicationContext();
+        Thread t = new Thread(() -> {
+            String code = GeoIp.lookup(host);
+            if (code != null) Servers.setCountry(app, id, code);
         }, "mvv-geoip");
         t.setDaemon(true);
         t.start();
@@ -517,7 +509,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 StatusBarManager sbm = getSystemService(StatusBarManager.class);
-                sbm.requestAddTileService(new ComponentName(this, ProxyTileService.class), "Proxy VPN",
+                sbm.requestAddTileService(new ComponentName(this, ProxyTileService.class), "MVV proxy",
                         Icon.createWithResource(this, R.drawable.ic_tile), getMainExecutor(),
                         new Consumer<Integer>() {
                             @Override public void accept(Integer result) { /* ответ системы не нужен */ }
@@ -525,54 +517,83 @@ public class MainActivity extends Activity {
                 return;
             } catch (Exception ignored) { /* покажем ручную инструкцию */ }
         }
-        Toast.makeText(this, "Потяните шторку вниз → значок ✎ (изменить) → перетащите плитку «Proxy VPN»",
+        Toast.makeText(this, "Потяните шторку вниз → значок ✎ (изменить) → перетащите плитку «MVV proxy»",
                 Toast.LENGTH_LONG).show();
     }
 
-    /* ───────── настройки и запуск ───────── */
+    /* ───────── настройки ───────── */
+
+    private void styleModes() {
+        for (int i = 0; i < modeRows.length; i++) {
+            boolean on = i == modeIndex;
+            modeRows[i].setText((on ? "●  " : "○  ") + MODE_TITLES[i]);
+            modeRows[i].setTextColor(on ? Ui.TEXT : Ui.MUTED);
+            modeRows[i].setBackground(Ui.ripple(this,
+                    Ui.shape(this, Ui.FIELD, 12, on ? Ui.GREEN : Ui.LINE, on ? 2 : 1), 12));
+        }
+    }
+
+    private void rebuildChips() {
+        chips.removeAllViews();
+        for (final String site : new ArrayList<>(siteList)) {
+            TextView c = Ui.text(this, site + "   ✕", 13, Ui.TEXT, false);
+            c.setBackground(Ui.ripple(this, Ui.shape(this, Ui.FIELD, 16, Ui.LINE, 1), 16));
+            c.setPadding(dp(12), dp(7), dp(12), dp(7));
+            c.setOnClickListener(v -> {
+                siteList.remove(site);
+                rebuildChips();
+                saveSettings();
+            });
+            chips.addView(c);
+        }
+        sitesEmpty.setVisibility(siteList.isEmpty() ? View.VISIBLE : View.GONE);
+    }
 
     private void load() {
+        loading = true;
         SharedPreferences p = Prefs.sp(this);
-        sites.setText(p.getString("sites", ""));
+        siteList.clear();
+        for (String t : p.getString("sites", "").split("[\\s,;]+")) if (!t.isEmpty()) siteList.add(t);
         bypassLocal.setChecked(p.getBoolean("bypassLocal", true));
         blockOnFail.setChecked(p.getBoolean("blockOnFail", true));
         String mode = p.getString("mode", "selected");
-        int idx = 0;
-        for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) idx = i;
-        modeGroup.check(modeIds[idx]);
+        modeIndex = 0;
+        for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) modeIndex = i;
+        styleModes();
+        rebuildChips();
+        loading = false;
     }
 
-    private void save() {
-        int mi = 0;
-        for (int i = 0; i < modeIds.length; i++) if (modeIds[i] == modeGroup.getCheckedRadioButtonId()) mi = i;
+    private void saveSettings() {
+        if (loading) return;
         Prefs.sp(this).edit()
-                .putString("mode", MODES[mi])
-                .putString("sites", sites.getText().toString())
+                .putString("mode", MODES[modeIndex])
+                .putString("sites", String.join("\n", siteList))
                 .putBoolean("bypassLocal", bypassLocal.isChecked())
                 .putBoolean("blockOnFail", blockOnFail.isChecked())
                 .apply();
     }
 
     private void addSite() {
-        String t = quickSite.getText().toString().trim().toLowerCase(Locale.ROOT);
+        String t = siteInput.getText().toString().trim().toLowerCase(Locale.ROOT);
         t = t.replaceFirst("^[a-z][a-z0-9+.-]*://", "");
         int slash = t.indexOf('/');
         if (slash >= 0) t = t.substring(0, slash);
         if (t.isEmpty()) return;
-        String cur = sites.getText().toString().trim();
-        for (String s : cur.split("[\\s,;]+")) {
-            if (s.equalsIgnoreCase(t)) {
-                Toast.makeText(this, "Уже в списке: " + t, Toast.LENGTH_SHORT).show();
-                return;
-            }
+        if (siteList.contains(t)) {
+            Toast.makeText(this, "Уже в списке: " + t, Toast.LENGTH_SHORT).show();
+            return;
         }
-        sites.setText(cur.isEmpty() ? t : cur + "\n" + t);
-        quickSite.setText("");
-        save();
-        Toast.makeText(this, ProxyVpnService.running
-                ? "Добавлено: " + t + ". Применится после перезапуска VPN"
-                : "Добавлено: " + t, Toast.LENGTH_SHORT).show();
+        siteList.add(t);
+        siteInput.setText("");
+        rebuildChips();
+        saveSettings();
+        if (ProxyVpnService.running) {
+            Toast.makeText(this, "Применится после перезапуска VPN", Toast.LENGTH_SHORT).show();
+        }
     }
+
+    /* ───────── запуск VPN ───────── */
 
     private void onToggle() {
         if (ProxyVpnService.running || ProxyVpnService.starting) {
@@ -582,10 +603,10 @@ public class MainActivity extends Activity {
         }
         if (Servers.selected(this) == null) {
             Toast.makeText(this, "Сначала добавьте сервер", Toast.LENGTH_SHORT).show();
-            editServer(null);
+            showServerDialog(null);
             return;
         }
-        save();
+        saveSettings();
         pending = true;
         sawStarting = false;
         pendingSince = SystemClock.elapsedRealtime();
@@ -612,12 +633,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String modeTitle() {
-        String mode = Prefs.sp(this).getString("mode", "selected");
-        for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) return MODE_TITLES[i];
-        return MODE_TITLES[0];
-    }
-
     private void refresh() {
         boolean on = ProxyVpnService.running;
         if (on) {
@@ -630,39 +645,28 @@ public class MainActivity extends Activity {
         int st = on ? PowerButton.ON : (ProxyVpnService.starting || pending) ? PowerButton.CONNECTING : PowerButton.OFF;
         power.setState(st);
 
-        /* карточка сервера */
         List<Servers.Server> list = Servers.list(this);
         Servers.Server sel = Servers.selected(this);
         int idx = 0;
         if (sel != null) for (int i = 0; i < list.size(); i++) if (list.get(i).id.equals(sel.id)) idx = i;
-        if (sel == null) {
-            serverTitleView.setText("＋  Добавить сервер");
-            serverSubView.setText("Нажмите, чтобы указать прокси");
-            serverEdit.setVisibility(View.GONE);
-        } else {
-            serverTitleView.setText(serverTitle(sel, idx));
-            serverSubView.setText(sel.scheme.toUpperCase(Locale.ROOT) + " · нажмите, чтобы сменить сервер");
-            serverEdit.setVisibility(View.VISIBLE);
-            if (sel.country.isEmpty() && lookupTried.add(sel.id)) startLookup(sel.id, sel.host);
+        for (Servers.Server s : list) {
+            if (s.country.isEmpty() && lookupTried.add(s.id)) startLookup(s.id, s.host);
         }
+        rebuildServers(list, sel);
 
         if (st == PowerButton.ON) {
             status.setText("Подключено");
-            status.setTextColor(GREEN);
-            subStatus.setText(sel == null ? "" : serverTitle(sel, idx) + " · " + modeTitle());
+            status.setTextColor(Ui.GREEN);
+            subStatus.setText(sel == null ? "" : serverTitle(sel, idx) + " · " + MODE_TITLES[modeIndex]);
         } else if (st == PowerButton.CONNECTING) {
             status.setText("Подключение…");
-            status.setTextColor(AMBER);
+            status.setTextColor(Ui.AMBER);
             subStatus.setText("Нажмите, чтобы отменить");
         } else {
             status.setText("Отключено");
             status.setTextColor(0xFFC9CEE8);
             subStatus.setText(sel == null ? "Добавьте сервер, чтобы начать" : "Нажмите, чтобы включить");
         }
-
-        int n = 0;
-        for (String s : sites.getText().toString().split("[\\s,;]+")) if (!s.isEmpty()) n++;
-        sitesCount.setText("Сайтов в списке: " + n);
 
         if (logOpen) {
             String log = ProxyVpnService.getLog();

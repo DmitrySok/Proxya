@@ -51,7 +51,7 @@ public class ProxyTileService extends TileService {
         if (t == null) return;
         boolean on = ProxyVpnService.running;
         boolean busy = !on && ProxyVpnService.starting;
-        t.setLabel("Proxy VPN");
+        t.setLabel("MVV proxy");
         t.setState(on || busy ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         if (Build.VERSION.SDK_INT >= 29) {
             t.setSubtitle(on ? "Подключено" : busy ? "Подключение…" : "Отключено");

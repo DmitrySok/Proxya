@@ -70,7 +70,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
             List<InetAddress> dns = systemDns();
 
             Builder b = new Builder();
-            b.setSession("Proxy VPN");
+            b.setSession("MVV proxy");
             b.addAddress("10.8.0.2", 32);
             b.addRoute("0.0.0.0", 0);
             b.addAddress("fd00:8::2", 128);          // IPv6 заводим в туннель, движок его отбрасывает,

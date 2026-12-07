@@ -5,7 +5,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="Proxy VPN"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="MVV proxy"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
@@ -33,7 +35,7 @@
             android:name=".ProxyTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile"
-            android:label="Proxy VPN"
+            android:label="MVV proxy"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
