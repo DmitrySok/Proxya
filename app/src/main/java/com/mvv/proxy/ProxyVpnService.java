@@ -16,6 +16,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
+import java.net.InetSocketAddress;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.ArrayList;
@@ -76,7 +77,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
             b.addDnsServer("10.8.0.1");
             b.setMtu(1500);
             b.setBlocking(true);
-            try { b.addDisallowedApplication(getPackageName()); } catch (Exception ignored) { /* не критично */ }
+            try { b.addDisallowedApplication(getPackageName()); selfExcluded = true; } catch (Exception ignored) { /* не критично */ }
 
             ParcelFileDescriptor fd = b.establish();
             if (fd == null) {
@@ -151,12 +152,16 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
 
     /* Protector */
 
+    private volatile boolean selfExcluded;
+
     @Override public void guard(Socket s) throws IOException {
-        if (!protect(s)) throw new IOException("protect(Socket) не удался");
+        if (!s.isBound()) s.bind(new InetSocketAddress(0));   // создаёт сокет, иначе protect() видит пустой дескриптор
+        if (!protect(s) && !selfExcluded) throw new IOException("protect(Socket) не удался");
     }
 
     @Override public void guard(DatagramSocket d) throws IOException {
-        if (!protect(d)) throw new IOException("protect(DatagramSocket) не удался");
+        if (!d.isBound()) d.bind(new InetSocketAddress(0));
+        if (!protect(d) && !selfExcluded) throw new IOException("protect(DatagramSocket) не удался");
     }
 
     /* TunEngine.Log */
