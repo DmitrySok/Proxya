@@ -22,15 +22,15 @@ final class Prefs {
         for (String s : p.getString("sites", "").split("[\\s,;]+")) {
             if (!s.isEmpty()) cfg.sites.add(s);
         }
-        String host = p.getString("host", "").trim();
-        if (!host.isEmpty()) {
-            Config.Server sv = new Config.Server();
-            sv.scheme = p.getString("scheme", "socks5");
-            sv.host = host;
-            sv.port = p.getInt("port", 1080);
-            sv.username = p.getString("user", "");
-            sv.password = p.getString("pass", "");
-            cfg.server = sv;
+        Servers.Server sv = Servers.selected(c);
+        if (sv != null && !sv.host.isEmpty()) {
+            Config.Server cs = new Config.Server();
+            cs.scheme = sv.scheme;
+            cs.host = sv.host;
+            cs.port = sv.port;
+            cs.username = sv.user;
+            cs.password = sv.pass;
+            cfg.server = cs;
         }
         return cfg;
     }

@@ -1,12 +1,18 @@
 package com.mvv.proxy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.StatusBarManager;
+import android.content.ComponentName;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.net.VpnService;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,7 +35,11 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
     private static final int REQ_VPN = 1;
@@ -43,11 +53,9 @@ public class MainActivity extends Activity {
 
     private PowerButton power;
     private TextView status, subStatus, gear, sitesCount, logLink, logView;
+    private TextView serverTitleView, serverSubView, serverEdit;
     private LinearLayout settingsCard, logCard;
-    private EditText quickSite;
-
-    private Spinner scheme;
-    private EditText host, port, user, pass, sites;
+    private EditText quickSite, sites;
     private RadioGroup modeGroup;
     private final int[] modeIds = new int[3];
     private CheckBox bypassLocal, blockOnFail;
@@ -55,6 +63,7 @@ public class MainActivity extends Activity {
     private boolean settingsOpen, logOpen;
     private boolean pending, sawStarting;
     private long pendingSince;
+    private final Set<String> lookupTried = new HashSet<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -110,15 +119,15 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private Button pill(String text) {
+    private Button pill(String text, int sizeSp) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(20);
+        b.setTextSize(sizeSp);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(BG_TOP);
         b.setBackground(round(GREEN, 22));
-        b.setPadding(0, 0, 0, 0);
+        b.setPadding(dp(12), 0, dp(12), 0);
         return b;
     }
 
@@ -176,6 +185,40 @@ public class MainActivity extends Activity {
         subStatus.setPadding(0, dp(4), 0, dp(4));
         root.addView(subStatus, matchWrap());
 
+        /* выбранный сервер */
+        LinearLayout serverCard = card();
+        serverCard.setOrientation(LinearLayout.HORIZONTAL);
+        serverCard.setGravity(Gravity.CENTER_VERTICAL);
+        serverCard.setClickable(true);
+        serverCard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPicker(); }
+        });
+        LinearLayout serverText = new LinearLayout(this);
+        serverText.setOrientation(LinearLayout.VERTICAL);
+        serverTitleView = new TextView(this);
+        serverTitleView.setTextSize(18);
+        serverTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        serverTitleView.setTextColor(Color.WHITE);
+        serverSubView = new TextView(this);
+        serverSubView.setTextSize(12);
+        serverSubView.setTextColor(MUTED);
+        serverText.addView(serverTitleView);
+        serverText.addView(serverSubView);
+        serverCard.addView(serverText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        serverEdit = new TextView(this);
+        serverEdit.setText("✎");
+        serverEdit.setTextSize(22);
+        serverEdit.setTextColor(MUTED);
+        serverEdit.setPadding(dp(16), dp(6), dp(4), dp(6));
+        serverEdit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Servers.Server s = Servers.selected(MainActivity.this);
+                if (s != null) editServer(s);
+            }
+        });
+        serverCard.addView(serverEdit);
+        root.addView(serverCard, cardParams());
+
         /* быстрое добавление сайта */
         LinearLayout quick = card();
         LinearLayout row = new LinearLayout(this);
@@ -190,7 +233,7 @@ public class MainActivity extends Activity {
             }
         });
         row.addView(quickSite, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button add = pill("+");
+        Button add = pill("+", 20);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { addSite(); }
         });
@@ -205,30 +248,9 @@ public class MainActivity extends Activity {
         quick.addView(sitesCount);
         root.addView(quick, cardParams());
 
-        /* настройки прокси (скрыты) */
+        /* настройки (скрыты) */
         settingsCard = card();
         settingsCard.setVisibility(View.GONE);
-
-        settingsCard.addView(label("Тип прокси"));
-        scheme = new Spinner(this);
-        scheme.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, SCHEMES));
-        settingsCard.addView(scheme);
-
-        settingsCard.addView(label("Адрес сервера"));
-        host = edit("example.com или 1.2.3.4", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        settingsCard.addView(host);
-
-        settingsCard.addView(label("Порт"));
-        port = edit("1080", InputType.TYPE_CLASS_NUMBER);
-        settingsCard.addView(port);
-
-        settingsCard.addView(label("Логин (необязательно)"));
-        user = edit("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        settingsCard.addView(user);
-
-        settingsCard.addView(label("Пароль (необязательно)"));
-        pass = edit("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        settingsCard.addView(pass);
 
         settingsCard.addView(label("Что пускать через прокси"));
         modeGroup = new RadioGroup(this);
@@ -262,6 +284,14 @@ public class MainActivity extends Activity {
         blockOnFail.setText("Блокировать, если прокси недоступен");
         blockOnFail.setTextColor(Color.WHITE);
         settingsCard.addView(blockOnFail);
+
+        Button tile = pill("Добавить плитку в шторку", 14);
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { addTile(); }
+        });
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        tl.topMargin = dp(14);
+        settingsCard.addView(tile, tl);
 
         root.addView(settingsCard, cardParams());
 
@@ -299,10 +329,27 @@ public class MainActivity extends Activity {
         setContentView(sv);
 
         load();
-        if (host.getText().toString().trim().isEmpty()) {   // первый запуск: сразу показать настройки
-            settingsCard.setVisibility(View.VISIBLE);
-            settingsOpen = true;
-            gear.setRotation(90f);
+
+        if (savedInstanceState == null) {
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (getIntent().getBooleanExtra("autostart", false)) {
+                        getIntent().removeExtra("autostart");
+                        onToggle();
+                    } else if (Servers.selected(MainActivity.this) == null) {
+                        editServer(null);   // первый запуск: сразу предлагаем добавить сервер
+                    }
+                }
+            });
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra("autostart", false)) {
+            intent.removeExtra("autostart");
+            onToggle();
         }
     }
 
@@ -337,14 +384,155 @@ public class MainActivity extends Activity {
         showHide(settingsCard, open);
     }
 
+    /* ───────── серверы ───────── */
+
+    private String serverTitle(Servers.Server s, int index) {
+        if (!s.country.isEmpty()) return GeoIp.flag(s.country) + "  " + GeoIp.countryName(s.country);
+        return "🌐  Сервер " + (index + 1);
+    }
+
+    private void showPicker() {
+        final List<Servers.Server> l = Servers.list(this);
+        Servers.Server sel = Servers.selected(this);
+        final String[] items = new String[l.size() + 1];
+        for (int i = 0; i < l.size(); i++) {
+            Servers.Server s = l.get(i);
+            items[i] = serverTitle(s, i) + (sel != null && s.id.equals(sel.id) ? "   ✓" : "");
+        }
+        items[l.size()] = "＋  Добавить сервер";
+        new AlertDialog.Builder(this)
+                .setTitle("Сервер")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        if (which < l.size()) {
+                            Servers.select(MainActivity.this, l.get(which).id);
+                            if (ProxyVpnService.running) {
+                                Toast.makeText(MainActivity.this,
+                                        "Сервер сменится после перезапуска VPN", Toast.LENGTH_SHORT).show();
+                            }
+                            refresh();
+                        } else {
+                            editServer(null);
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private void editServer(final Servers.Server existing) {
+        final boolean isNew = existing == null;
+        final Servers.Server s = isNew ? new Servers.Server() : existing;
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(22), dp(8), dp(22), dp(8));
+
+        form.addView(label("Тип прокси"));
+        final Spinner sch = new Spinner(this);
+        sch.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, SCHEMES));
+        for (int i = 0; i < SCHEMES.length; i++) if (SCHEMES[i].equals(s.scheme)) sch.setSelection(i);
+        form.addView(sch);
+
+        form.addView(label("Адрес сервера"));
+        final EditText h = edit("example.com или 1.2.3.4", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        h.setText(s.host);
+        form.addView(h);
+
+        form.addView(label("Порт"));
+        final EditText p = edit("1080", InputType.TYPE_CLASS_NUMBER);
+        p.setText(String.valueOf(s.port));
+        form.addView(p);
+
+        form.addView(label("Логин (необязательно)"));
+        final EditText u = edit("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        u.setText(s.user);
+        form.addView(u);
+
+        form.addView(label("Пароль (необязательно)"));
+        final EditText pw = edit("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pw.setText(s.pass);
+        form.addView(pw);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(isNew ? "Новый сервер" : "Сервер")
+                .setView(scroll)
+                .setPositiveButton("Сохранить", null)
+                .setNegativeButton("Отмена", null);
+        if (!isNew) {
+            b.setNeutralButton("Удалить", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    Servers.delete(MainActivity.this, s.id);
+                    Toast.makeText(MainActivity.this, "Сервер удалён", Toast.LENGTH_SHORT).show();
+                    refresh();
+                }
+            });
+        }
+        final AlertDialog dlg = b.create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String hv = h.getText().toString().trim();
+                if (hv.isEmpty()) { h.setError("Укажите адрес"); return; }
+                int pt;
+                try { pt = Integer.parseInt(p.getText().toString().trim()); } catch (NumberFormatException e) { pt = -1; }
+                if (pt < 1 || pt > 65535) { p.setError("Порт от 1 до 65535"); return; }
+
+                boolean addrChanged = isNew || !hv.equals(s.host);
+                s.scheme = SCHEMES[sch.getSelectedItemPosition()];
+                s.host = hv;
+                s.port = pt;
+                s.user = u.getText().toString();
+                s.pass = pw.getText().toString();
+                if (addrChanged) s.country = "";
+                Servers.upsert(MainActivity.this, s, isNew);
+                if (addrChanged) lookupTried.remove(s.id);
+                dlg.dismiss();
+                refresh();
+                if (ProxyVpnService.running) {
+                    Toast.makeText(MainActivity.this,
+                            "Изменения применятся после перезапуска VPN", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void startLookup(final String id, final String host) {
+        final android.content.Context app = getApplicationContext();
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                String code = GeoIp.lookup(host);
+                if (code != null) Servers.setCountry(app, id, code);
+            }
+        }, "mvv-geoip");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /* ───────── плитка в шторке ───────── */
+
+    private void addTile() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                StatusBarManager sbm = getSystemService(StatusBarManager.class);
+                sbm.requestAddTileService(new ComponentName(this, ProxyTileService.class), "Proxy VPN",
+                        Icon.createWithResource(this, R.drawable.ic_tile), getMainExecutor(),
+                        new Consumer<Integer>() {
+                            @Override public void accept(Integer result) { /* ответ системы не нужен */ }
+                        });
+                return;
+            } catch (Exception ignored) { /* покажем ручную инструкцию */ }
+        }
+        Toast.makeText(this, "Потяните шторку вниз → значок ✎ (изменить) → перетащите плитку «Proxy VPN»",
+                Toast.LENGTH_LONG).show();
+    }
+
+    /* ───────── настройки и запуск ───────── */
+
     private void load() {
         SharedPreferences p = Prefs.sp(this);
-        String sch = p.getString("scheme", "socks5");
-        for (int i = 0; i < SCHEMES.length; i++) if (SCHEMES[i].equals(sch)) scheme.setSelection(i);
-        host.setText(p.getString("host", ""));
-        port.setText(String.valueOf(p.getInt("port", 1080)));
-        user.setText(p.getString("user", ""));
-        pass.setText(p.getString("pass", ""));
         sites.setText(p.getString("sites", ""));
         bypassLocal.setChecked(p.getBoolean("bypassLocal", true));
         blockOnFail.setChecked(p.getBoolean("blockOnFail", true));
@@ -355,17 +543,9 @@ public class MainActivity extends Activity {
     }
 
     private void save() {
-        int pt;
-        try { pt = Integer.parseInt(port.getText().toString().trim()); } catch (NumberFormatException e) { pt = 1080; }
-        if (pt < 1 || pt > 65535) pt = 1080;
         int mi = 0;
         for (int i = 0; i < modeIds.length; i++) if (modeIds[i] == modeGroup.getCheckedRadioButtonId()) mi = i;
         Prefs.sp(this).edit()
-                .putString("scheme", SCHEMES[scheme.getSelectedItemPosition()])
-                .putString("host", host.getText().toString().trim())
-                .putInt("port", pt)
-                .putString("user", user.getText().toString())
-                .putString("pass", pass.getText().toString())
                 .putString("mode", MODES[mi])
                 .putString("sites", sites.getText().toString())
                 .putBoolean("bypassLocal", bypassLocal.isChecked())
@@ -398,6 +578,11 @@ public class MainActivity extends Activity {
         if (ProxyVpnService.running || ProxyVpnService.starting) {
             pending = false;
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
+            return;
+        }
+        if (Servers.selected(this) == null) {
+            Toast.makeText(this, "Сначала добавьте сервер", Toast.LENGTH_SHORT).show();
+            editServer(null);
             return;
         }
         save();
@@ -445,11 +630,26 @@ public class MainActivity extends Activity {
         int st = on ? PowerButton.ON : (ProxyVpnService.starting || pending) ? PowerButton.CONNECTING : PowerButton.OFF;
         power.setState(st);
 
-        boolean hasProxy = !Prefs.sp(this).getString("host", "").trim().isEmpty();
+        /* карточка сервера */
+        List<Servers.Server> list = Servers.list(this);
+        Servers.Server sel = Servers.selected(this);
+        int idx = 0;
+        if (sel != null) for (int i = 0; i < list.size(); i++) if (list.get(i).id.equals(sel.id)) idx = i;
+        if (sel == null) {
+            serverTitleView.setText("＋  Добавить сервер");
+            serverSubView.setText("Нажмите, чтобы указать прокси");
+            serverEdit.setVisibility(View.GONE);
+        } else {
+            serverTitleView.setText(serverTitle(sel, idx));
+            serverSubView.setText(sel.scheme.toUpperCase(Locale.ROOT) + " · нажмите, чтобы сменить сервер");
+            serverEdit.setVisibility(View.VISIBLE);
+            if (sel.country.isEmpty() && lookupTried.add(sel.id)) startLookup(sel.id, sel.host);
+        }
+
         if (st == PowerButton.ON) {
             status.setText("Подключено");
             status.setTextColor(GREEN);
-            subStatus.setText(hasProxy ? modeTitle() : "Прокси не задан — трафик идёт напрямую");
+            subStatus.setText(sel == null ? "" : serverTitle(sel, idx) + " · " + modeTitle());
         } else if (st == PowerButton.CONNECTING) {
             status.setText("Подключение…");
             status.setTextColor(AMBER);
@@ -457,7 +657,7 @@ public class MainActivity extends Activity {
         } else {
             status.setText("Отключено");
             status.setTextColor(0xFFC9CEE8);
-            subStatus.setText(hasProxy ? "Нажмите, чтобы включить" : "Откройте ⚙ и укажите прокси");
+            subStatus.setText(sel == null ? "Добавьте сервер, чтобы начать" : "Нажмите, чтобы включить");
         }
 
         int n = 0;

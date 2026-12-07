@@ -51,6 +51,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
         }
         if (!running && !starting) {
             starting = true;
+            ProxyTileService.requestUpdate(this);
             Thread t = new Thread(new Runnable() {
                 @Override public void run() { runVpn(); }
             }, "mvv-vpn");
@@ -93,6 +94,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
             engine = e;
             running = true;
             starting = false;
+            ProxyTileService.requestUpdate(this);
             addLog(cfg.server == null
                     ? "VPN включён. Прокси не задан — весь трафик идёт напрямую."
                     : "VPN включён. Прокси: " + cfg.server.scheme + "://" + cfg.server.host + ":" + cfg.server.port
@@ -144,6 +146,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
             try { t.close(); } catch (IOException ignored) { /* уже закрыт */ }
         }
         if (was) addLog("VPN выключен.");
+        ProxyTileService.requestUpdate(this);
     }
 
     @Override public void onRevoke() { stopVpn(); super.onRevoke(); }
