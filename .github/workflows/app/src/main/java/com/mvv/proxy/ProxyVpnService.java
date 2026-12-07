@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 
@@ -99,6 +101,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
                     ? "VPN включён. Прокси не задан — весь трафик идёт напрямую."
                     : "VPN включён. Прокси: " + cfg.server.scheme + "://" + cfg.server.host + ":" + cfg.server.port
                       + ", режим: " + cfg.mode);
+            watchNetworks();
             e.run();   // блокируется, пока туннель не закроют
         } catch (Exception e) {
             addLog("Ошибка: " + e);
@@ -114,12 +117,23 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
         return all[0];
     }
 
+    /** DNS-серверы основной (не VPN) сети: Wi-Fi предпочтительнее мобильной, проверенная — предпочтительнее. */
     private List<InetAddress> systemDns() {
         List<InetAddress> list = new ArrayList<>();
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            Network n = cm.getActiveNetwork();
-            LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+            Network best = null;
+            int bestScore = -1;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue;
+                int score = (nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? 2 : 0)
+                        + (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? 1 : 0);
+                if (score > bestScore) { best = n; bestScore = score; }
+            }
+            LinkProperties lp = best == null ? null : cm.getLinkProperties(best);
             if (lp != null) {
                 for (InetAddress a : lp.getDnsServers()) if (a instanceof Inet4Address) list.add(a);
             }
@@ -133,6 +147,32 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
         return list;
     }
 
+    private volatile ConnectivityManager.NetworkCallback netCb;
+
+    /** При смене сети (Wi-Fi ↔ мобильная, разрыв и возврат) обновляем DNS движка. */
+    private void watchNetworks() {
+        try {
+            final ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build();
+            ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                private void refresh() {
+                    TunEngine e = engine;
+                    if (e != null) e.setDnsServers(systemDns());
+                }
+                @Override public void onAvailable(Network n) { addLog("Сеть изменилась, DNS обновлён."); refresh(); }
+                @Override public void onLinkPropertiesChanged(Network n, LinkProperties lp) { refresh(); }
+                @Override public void onLost(Network n) { addLog("Связь потеряна. Соединения через прокси блокируются, пока она не вернётся."); refresh(); }
+            };
+            cm.registerNetworkCallback(req, cb);
+            netCb = cb;
+        } catch (Exception e) {
+            addLog("Слежение за сетью не включено: " + e);
+        }
+    }
+
     private synchronized void stopVpn() {
         boolean was = running || tun != null;
         running = false;
@@ -140,6 +180,13 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
         TunEngine e = engine;
         engine = null;
         if (e != null) e.stop();
+        ConnectivityManager.NetworkCallback cb = netCb;
+        netCb = null;
+        if (cb != null) {
+            try {
+                ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(cb);
+            } catch (Exception ignored) { /* уже снят */ }
+        }
         ParcelFileDescriptor t = tun;
         tun = null;
         if (t != null) {

@@ -16,7 +16,7 @@ final class Prefs {
     static Config load(Context c) {
         SharedPreferences p = sp(c);
         Config cfg = new Config();
-        cfg.mode = p.getString("mode", "selected");
+        cfg.mode = p.getString("mode", "all");
         cfg.bypassLocal = p.getBoolean("bypassLocal", true);
         cfg.blockOnFail = p.getBoolean("blockOnFail", true);
         for (String s : p.getString("sites", "").split("[\\s,;]+")) {

@@ -211,6 +211,22 @@ public class MainActivity extends Activity {
         blockOnFail = toggleRow("Блокировать, если прокси недоступен");
         settingsCard.addView(blockOnFail);
 
+        TextView killHint = Ui.text(this,
+                "Защита от утечек при сбоях: в системных настройках VPN откройте ⚙ рядом с MVV proxy и включите "
+                + "«Постоянная VPN» и «Блокировать соединения без VPN».", 12, Ui.HINT, false);
+        killHint.setPadding(0, dp(10), 0, dp(6));
+        settingsCard.addView(killHint);
+        Button vpnSettings = Ui.ghost(this, "Открыть настройки VPN", Ui.AMBER);
+        LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        vpnSettings.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_VPN_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Откройте: Настройки → Сеть → VPN", Toast.LENGTH_LONG).show();
+            }
+        });
+        settingsCard.addView(vpnSettings, vl);
+
         Button tile = Ui.ghost(this, "Добавить плитку в шторку", Ui.GREEN);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         tl.topMargin = dp(14);
@@ -278,6 +294,26 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         handler.removeCallbacks(tick);
         super.onPause();
+    }
+
+    @Override protected void onStop() {
+        // приложение свернули — прячем настройки и журнал
+        if (settingsOpen) {
+            settingsOpen = false;
+            settingsCard.animate().cancel();
+            settingsCard.setAlpha(1f);
+            settingsCard.setVisibility(View.GONE);
+            gear.animate().cancel();
+            gear.setRotation(0f);
+        }
+        if (logOpen) {
+            logOpen = false;
+            logCard.animate().cancel();
+            logCard.setAlpha(1f);
+            logCard.setVisibility(View.GONE);
+            logLink.setText("Показать журнал");
+        }
+        super.onStop();
     }
 
     private void showHide(final View v, boolean show) {
@@ -556,8 +592,8 @@ public class MainActivity extends Activity {
         for (String t : p.getString("sites", "").split("[\\s,;]+")) if (!t.isEmpty()) siteList.add(t);
         bypassLocal.setChecked(p.getBoolean("bypassLocal", true));
         blockOnFail.setChecked(p.getBoolean("blockOnFail", true));
-        String mode = p.getString("mode", "selected");
-        modeIndex = 0;
+        String mode = p.getString("mode", "all");
+        modeIndex = 1;   // по умолчанию «Всё через прокси»
         for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) modeIndex = i;
         styleModes();
         rebuildChips();

@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Постоянный ключ подписи приходит из GitHub Actions через переменные окружения.
+def keystorePath = System.getenv("KEYSTORE_FILE")
+def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'com.mvv.proxy'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mvv.proxy'
+        minSdk 26          // движок использует java.util.Base64 (API 26+)
+        targetSdk 34
+        versionCode runNumber          // растёт с каждой сборкой — обновление ставится поверх
+        versionName "1.0.${runNumber}"
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias "mvv"
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // без секретов собираем временным ключом, чтобы сборка не падала
+            signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
