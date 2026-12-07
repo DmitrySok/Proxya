@@ -6,33 +6,57 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.VpnService;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
 /** Плитка в шторке: включить / выключить VPN. */
 public class ProxyTileService extends TileService {
 
-    /** Просит систему обновить плитку, когда состояние VPN изменилось. */
+    /** Плитка, которая сейчас на экране (шторка открыта). */
+    private static volatile ProxyTileService active;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** Вызывается сервисом VPN при каждой смене состояния. */
     static void requestUpdate(Context c) {
-        try {
-            TileService.requestListeningState(c, new ComponentName(c, ProxyTileService.class));
-        } catch (Exception ignored) { /* плитка не добавлена */ }
+        final ProxyTileService t = active;
+        if (t != null) {
+            // шторка открыта — обновляем плитку сразу
+            MAIN.post(new Runnable() {
+                @Override public void run() { t.update(); }
+            });
+        } else {
+            // шторка закрыта — система сама вызовет onStartListening при открытии
+            try {
+                TileService.requestListeningState(c, new ComponentName(c, ProxyTileService.class));
+            } catch (Exception ignored) { /* плитка не добавлена */ }
+        }
     }
 
     @Override public void onStartListening() {
+        active = this;
         update();
+    }
+
+    @Override public void onStopListening() {
+        if (active == this) active = null;
+    }
+
+    @Override public void onTileRemoved() {
+        if (active == this) active = null;
     }
 
     @Override public void onClick() {
         if (ProxyVpnService.running || ProxyVpnService.starting) {
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
+            apply(false, "Отключено");          // сразу гасим, не дожидаясь сервиса
         } else if (Servers.selected(this) == null || VpnService.prepare(this) != null) {
             openApp();   // нужен сервер или разрешение на VPN — это спрашивается в приложении
-            return;
         } else {
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_START));
+            apply(true, "Подключение…");        // сразу зажигаем; точное состояние придёт от сервиса
         }
-        update();
     }
 
     private void openApp() {
@@ -46,16 +70,19 @@ public class ProxyTileService extends TileService {
         }
     }
 
-    private void update() {
+    private void apply(boolean activeState, String subtitle) {
         Tile t = getQsTile();
         if (t == null) return;
+        t.setLabel("MVV proxy");
+        t.setState(activeState ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(subtitle);
+        t.updateTile();
+    }
+
+    /** Показывает фактическое состояние VPN. */
+    private void update() {
         boolean on = ProxyVpnService.running;
         boolean busy = !on && ProxyVpnService.starting;
-        t.setLabel("MVV proxy");
-        t.setState(on || busy ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        if (Build.VERSION.SDK_INT >= 29) {
-            t.setSubtitle(on ? "Подключено" : busy ? "Подключение…" : "Отключено");
-        }
-        t.updateTile();
+        apply(on || busy, on ? "Подключено" : busy ? "Подключение…" : "Отключено");
     }
 }
