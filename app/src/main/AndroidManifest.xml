@@ -6,7 +6,7 @@
     <application
         android:allowBackup="false"
         android:label="Proxy VPN"
-        android:theme="@android:style/Theme.DeviceDefault.Light">
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
             android:name=".MainActivity"

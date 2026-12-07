@@ -40,7 +40,7 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
 
     private volatile ParcelFileDescriptor tun;
     private volatile TunEngine engine;
-    private volatile boolean starting;
+    static volatile boolean starting;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
