@@ -1,0 +1,165 @@
+package com.mvv.proxy;
+
+import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.VpnService;
+import android.os.ParcelFileDescriptor;
+
+import com.mvv.proxy.engine.Config;
+import com.mvv.proxy.engine.Protector;
+import com.mvv.proxy.engine.TunEngine;
+
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ProxyVpnService extends VpnService implements Protector, TunEngine.Log {
+    static final String ACTION_START = "com.mvv.proxy.START";
+    static final String ACTION_STOP = "com.mvv.proxy.STOP";
+
+    static volatile boolean running;
+    private static final StringBuilder LOG = new StringBuilder();
+
+    static synchronized void addLog(String m) {
+        LOG.append(m).append('\n');
+        if (LOG.length() > 20000) LOG.delete(0, LOG.length() - 15000);
+    }
+
+    static synchronized String getLog() {
+        return LOG.toString();
+    }
+
+    private volatile ParcelFileDescriptor tun;
+    private volatile TunEngine engine;
+    private volatile boolean starting;
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopVpn();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!running && !starting) {
+            starting = true;
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() { runVpn(); }
+            }, "mvv-vpn");
+            t.setDaemon(true);
+            t.start();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void runVpn() {
+        try {
+            Config cfg = Prefs.load(this);
+            if (cfg.server != null) {
+                cfg.server.addr = pickV4(cfg.server.host);   // до включения VPN
+            }
+            List<InetAddress> dns = systemDns();
+
+            Builder b = new Builder();
+            b.setSession("Proxy VPN");
+            b.addAddress("10.8.0.2", 32);
+            b.addRoute("0.0.0.0", 0);
+            b.addAddress("fd00:8::2", 128);          // IPv6 заводим в туннель, движок его отбрасывает,
+            b.addRoute("::", 0);                      // и приложения переходят на IPv4 (без утечек)
+            b.addDnsServer("10.8.0.1");
+            b.setMtu(1500);
+            b.setBlocking(true);
+            try { b.addDisallowedApplication(getPackageName()); } catch (Exception ignored) { /* не критично */ }
+
+            ParcelFileDescriptor fd = b.establish();
+            if (fd == null) {
+                addLog("Не удалось создать VPN (нет разрешения?)");
+                return;
+            }
+            tun = fd;
+
+            TunEngine e = new TunEngine(new FileInputStream(fd.getFileDescriptor()),
+                    new FileOutputStream(fd.getFileDescriptor()), this, this);
+            e.setConfig(cfg);
+            e.setDnsServers(dns);
+            engine = e;
+            running = true;
+            starting = false;
+            addLog(cfg.server == null
+                    ? "VPN включён. Прокси не задан — весь трафик идёт напрямую."
+                    : "VPN включён. Прокси: " + cfg.server.scheme + "://" + cfg.server.host + ":" + cfg.server.port
+                      + ", режим: " + cfg.mode);
+            e.run();   // блокируется, пока туннель не закроют
+        } catch (Exception e) {
+            addLog("Ошибка: " + e);
+        } finally {
+            stopVpn();
+            stopSelf();
+        }
+    }
+
+    private static InetAddress pickV4(String host) throws IOException {
+        InetAddress[] all = InetAddress.getAllByName(host);
+        for (InetAddress a : all) if (a instanceof Inet4Address) return a;
+        return all[0];
+    }
+
+    private List<InetAddress> systemDns() {
+        List<InetAddress> list = new ArrayList<>();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+            if (lp != null) {
+                for (InetAddress a : lp.getDnsServers()) if (a instanceof Inet4Address) list.add(a);
+            }
+        } catch (Exception ignored) { /* возьмём запасные */ }
+        if (list.isEmpty()) {
+            try {
+                list.add(InetAddress.getByAddress(new byte[]{8, 8, 8, 8}));
+                list.add(InetAddress.getByAddress(new byte[]{1, 1, 1, 1}));
+            } catch (IOException ignored) { /* невозможно для 4 байт */ }
+        }
+        return list;
+    }
+
+    private synchronized void stopVpn() {
+        boolean was = running || tun != null;
+        running = false;
+        starting = false;
+        TunEngine e = engine;
+        engine = null;
+        if (e != null) e.stop();
+        ParcelFileDescriptor t = tun;
+        tun = null;
+        if (t != null) {
+            try { t.close(); } catch (IOException ignored) { /* уже закрыт */ }
+        }
+        if (was) addLog("VPN выключен.");
+    }
+
+    @Override public void onRevoke() { stopVpn(); super.onRevoke(); }
+
+    @Override public void onDestroy() { stopVpn(); super.onDestroy(); }
+
+    /* Protector */
+
+    @Override public void guard(Socket s) throws IOException {
+        if (!protect(s)) throw new IOException("protect(Socket) не удался");
+    }
+
+    @Override public void guard(DatagramSocket d) throws IOException {
+        if (!protect(d)) throw new IOException("protect(DatagramSocket) не удался");
+    }
+
+    /* TunEngine.Log */
+
+    @Override public void log(String message) { addLog(message); }
+}
