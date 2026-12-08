@@ -55,6 +55,10 @@ fi
 command -v docker >/dev/null 2>&1 || die "Docker is unavailable."
 docker info >/dev/null 2>&1 || systemctl start docker
 docker info >/dev/null 2>&1 || die "Docker daemon is unavailable."
+if ! docker compose version >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y docker-compose-plugin || apt-get install -y docker-compose-v2
+fi
 docker compose version >/dev/null 2>&1 || die "Docker Compose plugin is missing."
 
 # Do not replace an existing VPN container: --force would rotate the server identity
@@ -63,7 +67,12 @@ if docker container inspect "$AWG_CONTAINER" >/dev/null 2>&1; then
   docker start "$AWG_CONTAINER" >/dev/null
   docker exec "$AWG_CONTAINER" test -s /opt/amnezia/awg/awg0.conf     || die "Existing $AWG_CONTAINER has no AWG config; manual review required."
   docker exec "$AWG_CONTAINER" grep -qi '^HeaderProtectionKey' /opt/amnezia/awg/awg0.conf     || die "Existing $AWG_CONTAINER is not confirmed as AWG 3.1; refusing destructive upgrade."
-  docker exec "$AWG_CONTAINER" grep -qi '^ContentPaddingAddition' /opt/amnezia/awg/awg0.conf     || die "Existing container lacks AWG 3.1 parameters; manual upgrade required."
+  docker exec "$AWG_CONTAINER" grep -qi '^ContentPaddingAddition' /opt/amnezia/awg/awg0.conf \
+    || die "Existing container lacks AWG 3.1 parameters; manual upgrade required."
+  docker exec "$AWG_CONTAINER" grep -qi '^RandomTrailers' /opt/amnezia/awg/awg0.conf \
+    || die "Existing container lacks AWG 3.1 RandomTrailers; manual review required."
+  AWG_PORT="$(docker exec "$AWG_CONTAINER" awk -F= '/^[[:space:]]*ListenPort[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /opt/amnezia/awg/awg0.conf)"
+  [[ "$AWG_PORT" =~ ^[0-9]{1,5}$ ]] || die "Could not read the existing AWG UDP port."
   log "Existing AmneziaWG 3.1 container detected and preserved."
 else
   if docker container inspect amnezia-awg >/dev/null 2>&1; then
@@ -92,6 +101,15 @@ else
   docker exec "$AWG_CONTAINER" grep -qi '^HeaderProtectionKey' /opt/amnezia/awg/awg0.conf     || die "AWG 3.1 verification failed after installation."
   rm -rf "$tmp"
   trap - EXIT
+fi
+
+# Refuse to adopt an unrelated API container or a process already bound to the local API port.
+if docker container inspect amnezia-api >/dev/null 2>&1 && [[ ! -f "$API_DIR/.env" ]]; then
+  die "An amnezia-api container exists but its .env is not at $API_DIR; manual review required."
+fi
+if ! docker container inspect amnezia-api >/dev/null 2>&1 \
+    && ss -H -lnt 2>/dev/null | awk '{print $4}' | grep -Eq '(^|:)4001$'; then
+  die "TCP port 4001 is already occupied; refusing to replace another local service."
 fi
 
 # Install the management API on loopback only. No public API port or Nginx is opened.
