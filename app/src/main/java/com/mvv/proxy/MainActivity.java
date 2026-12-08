@@ -943,7 +943,7 @@ public class MainActivity extends Activity {
             return;
         }
         AlertDialog progress = new AlertDialog.Builder(this)
-                .setMessage("Проверяем Ubuntu 22.04, Docker, контейнеры и порты. Изменений на VPS не будет…")
+                .setMessage("Проверяем Ubuntu 22.04/24.04, Docker, контейнеры и порты. Изменений на VPS не будет…")
                 .setCancelable(false).create();
         progress.show();
         new Thread(() -> {
