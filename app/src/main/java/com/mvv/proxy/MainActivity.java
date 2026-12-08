@@ -868,7 +868,8 @@ public class MainActivity extends Activity {
                 if (total > 256 * 1024) throw new IllegalArgumentException("Файл конфигурации слишком большой");
                 out.write(buffer, 0, n);
             }
-            String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            String imported = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            String text = AwgProfileDecoder.toConfig(imported);
             org.amnezia.awg.config.Config.parse(
                     new java.io.ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
             Prefs.sp(this).edit()
