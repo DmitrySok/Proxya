@@ -104,7 +104,7 @@ else
 fi
 
 published_awg_port="$(docker port "$AWG_CONTAINER" "$AWG_PORT/udp" 2>/dev/null || true)"
-[[ -n "$published_awg_port" ]] || die "Container $AWG_CONTAINER does not publish UDP $AWG_PORT; manual review required."
+[[ "$published_awg_port" == *":$AWG_PORT" ]] || die "Container $AWG_CONTAINER does not publish host UDP port $AWG_PORT; manual review required."
 
 # Refuse to adopt an unrelated API container or a process already bound to the local API port.
 if docker container inspect amnezia-api >/dev/null 2>&1 && [[ ! -f "$API_DIR/.env" ]]; then
