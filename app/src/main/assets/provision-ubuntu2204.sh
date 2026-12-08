@@ -33,7 +33,7 @@ export DEBIAN_FRONTEND=noninteractive
 install_docker() {
   log "Installing Docker Engine and Compose plugin."
   apt-get update
-  apt-get install -y ca-certificates curl gnupg git
+  apt-get install -y ca-certificates curl gnupg git openssl iproute2
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg     | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
   chmod a+r /etc/apt/keyrings/docker.gpg
@@ -65,6 +65,9 @@ if docker container inspect "$AWG_CONTAINER" >/dev/null 2>&1; then
   docker exec "$AWG_CONTAINER" grep -qi '^ContentPaddingAddition' /opt/amnezia/awg/awg0.conf     || die "Existing container lacks AWG 3.1 parameters; manual upgrade required."
   log "Existing AmneziaWG 3.1 container detected and preserved."
 else
+  if docker container inspect amnezia-awg >/dev/null 2>&1; then
+    die "Legacy amnezia-awg container exists. Automatic parallel install is blocked until its subnet and ports are reviewed."
+  fi
   if ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$AWG_PORT$"; then
     die "UDP port $AWG_PORT is already in use; choose another port before installation."
   fi
@@ -125,7 +128,11 @@ fi
 set_env_default SERVER_ID "$(cat /proc/sys/kernel/random/uuid)"
 set_env_default SERVER_NAME "Proxya personal"
 set_env_default SERVER_PUBLIC_HOST "$SERVER_IP"
-set_env_default PROTOCOLS_ENABLED "amneziawg3"
+if ! grep -q '^PROTOCOLS_ENABLED=' "$API_DIR/.env"; then
+  printf 'PROTOCOLS_ENABLED=amneziawg3\\n' >> "$API_DIR/.env"
+elif ! grep '^PROTOCOLS_ENABLED=' "$API_DIR/.env" | grep -q 'amneziawg3'; then
+  sed -i 's/^PROTOCOLS_ENABLED=.*/& ,amneziawg3/' "$API_DIR/.env"
+fi
 set_env_default DOCKER_GID "$(stat -c '%g' /var/run/docker.sock)"
 set_env_default AMNEZIA_API_VERSION "$API_VERSION"
 
