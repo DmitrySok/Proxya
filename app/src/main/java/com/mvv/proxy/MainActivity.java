@@ -1045,6 +1045,10 @@ public class MainActivity extends Activity {
                 String apiKey = markerValue(result.stdout, "PROXYA_API_KEY=");
                 String vpnUri = markerValue(result.stdout, "PROXYA_VPN_URI=");
                 String clientId = markerValue(result.stdout, "PROXYA_CLIENT_ID=");
+                String awgPortText = markerValue(result.stdout, "PROXYA_AWG_PORT=");
+                int awgPort = 55424;
+                try { if (!awgPortText.isEmpty()) awgPort = Integer.parseInt(awgPortText); }
+                catch (NumberFormatException ignored) { }
                 String safeOutput = result.stdout
                         .replaceAll("(?m)^PROXYA_API_KEY=.*$", "[API-ключ сохранён в зашифрованном виде]")
                         .replaceAll("(?m)^PROXYA_VPN_URI=.*$", "[VPN-профиль получен и проверяется]");
@@ -1063,6 +1067,7 @@ public class MainActivity extends Activity {
                         .putString("vpsHostFingerprint", fingerprint)
                         .putString("amneziaApiKey", Vault.enc(apiKey))
                         .putString("awgClientId", clientId)
+                        .putInt("awgServerPort", awgPort)
                         .putString("awgConfig", Vault.enc(config))
                         .putBoolean("useAwg", true)
                         .apply();
