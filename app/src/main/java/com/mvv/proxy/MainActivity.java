@@ -213,6 +213,9 @@ public class MainActivity extends Activity {
         settingsCard.setVisibility(View.GONE);
 
         settingsCard.addView(Ui.label(this, "ЧТО ПУСКАТЬ ЧЕРЕЗ ПРОКСИ"));
+        settingsCard.addView(Ui.text(this,
+                "Правила сайтов относятся к proxy-режиму. Для AmneziaWG сейчас доступны полный туннель или выбранные приложения; маршрутизация по доменам будет добавлена отдельно.",
+                12, Ui.HINT, false));
         for (int i = 0; i < MODES.length; i++) {
             final int idx = i;
             TextView t = Ui.text(this, "", 14, Ui.MUTED, false);
