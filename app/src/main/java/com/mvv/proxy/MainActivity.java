@@ -935,7 +935,7 @@ public class MainActivity extends Activity {
         final String script;
         try { script = readAssetText("preflight-ubuntu2204.sh"); }
         catch (Exception e) {
-            java.util.Arrays.fill(password, '\\0');
+            java.util.Arrays.fill(password, '\0');
             Toast.makeText(this, "Не удалось открыть скрипт проверки: " + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
@@ -1026,7 +1026,7 @@ public class MainActivity extends Activity {
         final String script;
         try { script = readAssetText("provision-ubuntu2204.sh"); }
         catch (Exception e) {
-            java.util.Arrays.fill(password, '\\0');
+            java.util.Arrays.fill(password, '\0');
             Toast.makeText(this, "Не удалось открыть установщик: " + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
