@@ -1,6 +1,6 @@
 # Proxya — AmneziaWG 3.1 integration
 
-Status: engineering plan; no VPN engine or VPS installer is shipped by this document.
+Status: embedded AWG engine dependency and manual profile import/connect path are implemented on the feature branch; VPS provisioning is not implemented yet.
 
 ## User-selected profile
 
@@ -19,14 +19,22 @@ Upstream source: https://github.com/amnezia-vpn/amneziawg-android
 
 The upstream tunnel module is not a Maven artifact. It includes a CMake build, the amneziawg-go native implementation and the amneziawg-tools / elf-cleaner git submodules. Integration must pin an audited upstream commit and build all required ABIs in CI. Do not copy only Java classes or substitute ordinary WireGuard: that would omit the Amnezia obfuscation parameters.
 
-The current Proxya `ProxyVpnService` already owns Android's VPN interface. Android permits one active VPN interface per app. Before enabling the AWG engine, refactor both modes behind one VPN controller and ensure exactly one service/backend owns `VpnService.Builder.establish()` at a time. Preserve proxy mode as a separate backend. Do not register two competing VPN services.
+The current Proxya `ProxyVpnService` remains the proxy backend. AWG mode uses the upstream `GoBackend` and its declared `GoBackend.VpnService`. Android allows only one active VPN interface for the app, so `AwgTunnelController` stops the proxy service before starting AWG. Never start both modes concurrently. The imported AWG profile is stored encrypted with Android Keystore; the main power button starts the selected backend manually. The AWG mode selector is separate from the existing proxy server list.
 
 ## Routing contract
 
 - Full tunnel: route IPv4 and IPv6 through AWG; configure DNS and MTU from the imported profile.
-- Selected apps: use `VpnService.Builder.addAllowedApplication` for the selected package set. Fail closed if the set is empty or every package is missing.
+- Selected apps: the controller injects `IncludedApplications` into the parsed AWG interface; upstream GoBackend applies the set with `VpnService.Builder.addAllowedApplication`. Fail closed if the set is empty or any selected package is no longer installed. The Proxya app package is removed from the allow-list.
 - Site/domain rules: Android's per-app VPN routing is not domain routing. Domain rules require a DNS-aware policy layer, a resolver that observes queried domains, and explicit handling for encrypted DNS / hard-coded IP traffic. Do not promise complete site-level routing until that layer is implemented and tested.
 - The Proxya app itself must be excluded from its own app-only tunnel when it needs to manage the server.
+
+## Current implementation status
+
+- Upstream AmneziaWG Android source is pinned as a recursive Git submodule at commit `ff15093bf3856fea0947923474870b86efb682f0` (upstream version 3.1.4).
+- The `:awg-tunnel` Gradle module builds the upstream native Go and C/C++ libraries.
+- The app can import a standard AWG `.conf` file, validate it with the upstream parser, encrypt it with Android Keystore, select proxy or AWG mode, and start/stop the embedded backend manually.
+- CI produced a successful release APK build with the native engine. This is a build check only; no physical-device handshake or VPS test has been completed.
+- The SSH VPS installer, API management flow, profile creation from the API, and site/domain routing are still pending.
 
 ## First-time Ubuntu 22.04 provisioning
 
