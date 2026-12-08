@@ -71,7 +71,6 @@ final class AwgProfileDecoder {
 
             String lower = config.toLowerCase();
             if (!lower.contains("headerprotectionkey")
-                    || !lower.contains("contentpaddingaddition")
                     || !lower.contains("randomtrailers")) {
                 throw new IOException("В профиле отсутствуют параметры AmneziaWG 3.1");
             }
