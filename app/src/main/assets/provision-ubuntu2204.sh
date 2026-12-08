@@ -129,10 +129,14 @@ fi
 set_env_default SERVER_ID "$(cat /proc/sys/kernel/random/uuid)"
 set_env_default SERVER_NAME "Proxya personal"
 set_env_default SERVER_PUBLIC_HOST "$SERVER_IP"
-if ! grep -q '^PROTOCOLS_ENABLED=' "$API_DIR/.env"; then
-  printf 'PROTOCOLS_ENABLED=amneziawg3\\n' >> "$API_DIR/.env"
-elif ! grep '^PROTOCOLS_ENABLED=' "$API_DIR/.env" | grep -q 'amneziawg3'; then
-  sed -i 's/^PROTOCOLS_ENABLED=.*/& ,amneziawg3/' "$API_DIR/.env"
+current_protocols="$(get_env PROTOCOLS_ENABLED)"
+if [[ ",$current_protocols," != *",amneziawg3,"* ]]; then
+  sed -i '/^PROTOCOLS_ENABLED=/d' "$API_DIR/.env"
+  if [[ -n "$current_protocols" ]]; then
+    printf 'PROTOCOLS_ENABLED=%s,amneziawg3\n' "$current_protocols" >> "$API_DIR/.env"
+  else
+    printf 'PROTOCOLS_ENABLED=amneziawg3\n' >> "$API_DIR/.env"
+  fi
 fi
 set_env_default DOCKER_GID "$(stat -c '%g' /var/run/docker.sock)"
 set_env_default AMNEZIA_API_VERSION "$API_VERSION"
