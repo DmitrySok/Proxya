@@ -32,9 +32,11 @@ The current Proxya `ProxyVpnService` remains the proxy backend. AWG mode uses th
 
 - Upstream AmneziaWG Android source is pinned as a recursive Git submodule at commit `ff15093bf3856fea0947923474870b86efb682f0` (upstream version 3.1.4).
 - The `:awg-tunnel` Gradle module builds the upstream native Go and C/C++ libraries.
-- The app can import a standard AWG `.conf` file, validate it with the upstream parser, encrypt it with Android Keystore, select proxy or AWG mode, and start/stop the embedded backend manually.
-- CI produced a successful release APK build with the native engine. This is a build check only; no physical-device handshake or VPS test has been completed.
-- The SSH VPS installer, API management flow, profile creation from the API, and site/domain routing are still pending.
+- The app can import a standard AWG `.conf` file or an Amnezia `vpn://` envelope, decode and validate it with the upstream parser, encrypt it with Android Keystore, select proxy or AWG mode, and start/stop the embedded backend manually.
+- The in-app VPS wizard captures the SSH host key without sending a password, requires explicit fingerprint confirmation, pins the key, runs a read-only Ubuntu 22.04 preflight, and shows a separate installation plan before any changes.
+- The bundled installer pins the Amnezia Protocols and Amnezia API commits, avoids `--force`, refuses unreviewed legacy AWG containers, installs the API on loopback only, creates the first AWG3 client, and returns its `vpn://` profile for encrypted storage. The SSH password is not persisted.
+- CI has produced successful native release builds. This is a build check only; no physical-device handshake or real VPS provisioning test has been completed.
+- Ongoing API client management, profile revocation, and site/domain routing are still pending.
 
 ## First-time Ubuntu 22.04 provisioning
 
