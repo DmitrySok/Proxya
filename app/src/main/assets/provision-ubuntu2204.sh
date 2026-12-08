@@ -29,25 +29,50 @@ need_root
 
 export DEBIAN_FRONTEND=noninteractive
 
+apt_refresh() {
+  local attempt
+  for attempt in 1 2 3; do
+    if apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update; then
+      return 0
+    fi
+    log "APT index refresh failed (attempt $attempt/3); cleaning stale lists and retrying."
+    rm -rf /var/lib/apt/lists/*
+    sleep "$((attempt * 3))"
+  done
+  die "Could not refresh APT package indexes. Check VPS DNS/network and Ubuntu repository configuration."
+}
+
+apt_install() {
+  local attempt
+  for attempt in 1 2 3; do
+    apt_refresh
+    if apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --fix-missing "$@"; then
+      return 0
+    fi
+    log "APT package installation failed (attempt $attempt/3); refreshing indexes before retry."
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+    sleep "$((attempt * 3))"
+  done
+  die "Could not install required packages: $*"
+}
+
 install_docker() {
   log "Installing Docker Engine and Compose plugin."
-  apt-get update
-  apt-get install -y ca-certificates curl gnupg git openssl iproute2
+  apt_install ca-certificates curl gnupg git openssl iproute2
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg     | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
   chmod a+r /etc/apt/keyrings/docker.gpg
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu %s stable\n' \
     "$(dpkg --print-architecture)" "$VERSION_CODENAME"     > /etc/apt/sources.list.d/docker.list
-  apt-get update
-  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
 }
 
 if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
-  apt-get update
-  apt-get install -y git curl ca-certificates
+  apt_install git curl ca-certificates
 fi
-apt-get install -y openssl iproute2 jq
+apt_install openssl iproute2 jq
 if ! command -v docker >/dev/null 2>&1; then
   install_docker
 fi
@@ -55,8 +80,7 @@ command -v docker >/dev/null 2>&1 || die "Docker is unavailable."
 docker info >/dev/null 2>&1 || systemctl start docker
 docker info >/dev/null 2>&1 || die "Docker daemon is unavailable."
 if ! docker compose version >/dev/null 2>&1; then
-  apt-get update
-  apt-get install -y docker-compose-plugin || apt-get install -y docker-compose-v2
+  apt_install docker-compose-plugin || apt_install docker-compose-v2
 fi
 docker compose version >/dev/null 2>&1 || die "Docker Compose plugin is missing."
 
