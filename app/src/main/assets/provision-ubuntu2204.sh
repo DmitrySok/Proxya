@@ -48,7 +48,7 @@ if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   apt-get update
   apt-get install -y git curl ca-certificates
 fi
-apt-get install -y openssl iproute2
+apt-get install -y openssl iproute2 jq
 if ! command -v docker >/dev/null 2>&1; then
   install_docker
 fi
