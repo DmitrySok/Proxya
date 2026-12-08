@@ -12,7 +12,7 @@ readonly API_COMMIT="971b373892567a2fed25ca73edbfebcf70458f12"
 readonly API_VERSION="2.0.0"
 readonly API_DIR="/opt/amnezia-api"
 readonly AWG_CONTAINER="amnezia-awg2"
-readonly AWG_PORT="${PROXYA_AWG_PORT:-55424}"
+AWG_PORT="${PROXYA_AWG_PORT:-55424}"
 readonly AWG_SUBNET="${PROXYA_AWG_SUBNET:-10.8.0.0}"
 readonly SERVER_IP="${PROXYA_SERVER_IP:-}"
 
@@ -48,6 +48,7 @@ if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   apt-get update
   apt-get install -y git curl ca-certificates
 fi
+apt-get install -y openssl iproute2
 if ! command -v docker >/dev/null 2>&1; then
   install_docker
 fi
