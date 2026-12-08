@@ -8,13 +8,13 @@ def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 
 android {
     namespace 'com.mvv.proxy'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.mvv.proxy'
-        minSdk 26          // движок использует java.util.Base64 (API 26+)
+        minSdk 26
         targetSdk 34
-        versionCode runNumber          // растёт с каждой сборкой — обновление ставится поверх
+        versionCode runNumber
         versionName "1.0.${runNumber}"
     }
 
@@ -32,7 +32,6 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            // без секретов собираем временным ключом, чтобы сборка не падала
             signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
         }
     }
@@ -43,9 +42,13 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation project(':awg-tunnel')
 }
 
 tasks.withType(JavaCompile).configureEach {
