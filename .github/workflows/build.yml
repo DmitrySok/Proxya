@@ -39,6 +39,11 @@ jobs:
             echo "::warning::Секрет KEYSTORE_BASE64 не задан - APK подписан временным ключом"
           fi
 
+      - name: Validate bundled VPS scripts
+        run: |
+          bash -n app/src/main/assets/preflight-ubuntu2204.sh
+          bash -n app/src/main/assets/provision-ubuntu2204.sh
+
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
