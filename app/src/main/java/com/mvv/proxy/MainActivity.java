@@ -1,6 +1,7 @@
 package com.mvv.proxy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
@@ -199,6 +200,13 @@ public class MainActivity extends Activity {
         awgImportParams.topMargin = dp(8);
         importAwg.setOnClickListener(v -> chooseAwgConfig());
         root.addView(importAwg, awgImportParams);
+
+        Button setupVps = Ui.ghost(this, "Настроить VPS · AmneziaWG 3.1", Ui.AMBER);
+        LinearLayout.LayoutParams setupVpsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        setupVpsParams.topMargin = dp(8);
+        setupVps.setOnClickListener(v -> showVpsSetupDialog());
+        root.addView(setupVps, setupVpsParams);
 
         /* настройки (скрыты) */
         settingsCard = card();
@@ -809,6 +817,273 @@ public class MainActivity extends Activity {
         if (ProxyVpnService.running) {
             Toast.makeText(this, "Применится после перезапуска VPN", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void showVpsSetupDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(16));
+        box.addView(Ui.text(this, "Первичная настройка VPS", 20, Ui.TEXT, true));
+        box.addView(Ui.text(this,
+                "Сначала проверим SSH-ключ сервера. Пароль не сохраняется и не отправляется в чат.",
+                12, Ui.HINT, false));
+
+        EditText host = Ui.field(this, "IP-адрес VPS", Ui.urlInput());
+        host.setText("45.132.252.240");
+        box.addView(Ui.label(this, "IP-АДРЕС"));
+        box.addView(host);
+
+        EditText port = Ui.field(this, "22", InputType.TYPE_CLASS_NUMBER);
+        port.setText("22");
+        box.addView(Ui.label(this, "SSH ПОРТ"));
+        box.addView(port);
+
+        EditText user = Ui.field(this, "root", InputType.TYPE_CLASS_TEXT);
+        user.setText("root");
+        user.setEnabled(false);
+        box.addView(Ui.label(this, "ПОЛЬЗОВАТЕЛЬ"));
+        box.addView(user);
+
+        EditText password = Ui.password(this, "SSH пароль");
+        box.addView(Ui.label(this, "ПАРОЛЬ (ТОЛЬКО НА ВРЕМЯ УСТАНОВКИ)"));
+        box.addView(password);
+
+        Button verify = Ui.primary(this, "Проверить SSH-отпечаток", 14);
+        LinearLayout.LayoutParams verifyParams = matchWrap();
+        verifyParams.topMargin = dp(14);
+        box.addView(verify, verifyParams);
+
+        Dialog dialog = Ui.dialog(this, box);
+        verify.setOnClickListener(v -> {
+            String address = host.getText().toString().trim();
+            int sshPort;
+            try { sshPort = Integer.parseInt(port.getText().toString().trim()); }
+            catch (NumberFormatException e) { sshPort = -1; }
+            if (address.isEmpty() || sshPort < 1 || sshPort > 65535) {
+                Toast.makeText(this, "Проверьте IP и SSH-порт", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            verify.setEnabled(false);
+            AlertDialog progress = new AlertDialog.Builder(this)
+                    .setMessage("Получаем SSH-отпечаток без отправки пароля…")
+                    .setCancelable(false).create();
+            progress.show();
+            final int finalPort = sshPort;
+            new Thread(() -> {
+                try {
+                    String fingerprint = VpsSshClient.captureHostFingerprint(address, finalPort);
+                    runOnUiThread(() -> {
+                        progress.dismiss();
+                        verify.setEnabled(true);
+                        String pinned = Prefs.sp(this).getString("vpsHostFingerprint", "");
+                        if (!pinned.isEmpty() && !pinned.equals(fingerprint)) {
+                            new AlertDialog.Builder(this)
+                                    .setTitle("SSH-ключ сервера изменился")
+                                    .setMessage("Получен новый отпечаток:\n" + fingerprint
+                                            + "\n\nСохранённый отпечаток не совпадает. Подключение заблокировано. "
+                                            + "Проверь ключ через панель хостинга.")
+                                    .setPositiveButton("Понятно", null).show();
+                            return;
+                        }
+                        new AlertDialog.Builder(this)
+                                .setTitle("Подтвердите SSH-отпечаток")
+                                .setMessage("Сверьте этот отпечаток с панелью VPS или известным ключом сервера. "
+                                        + "Если он не совпадает, отмените установку.\n\n"
+                                        + fingerprint)
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Отпечаток верный", (d, which) -> {
+                                    Prefs.sp(this).edit()
+                                            .putString("vpsHost", address)
+                                            .putInt("vpsSshPort", finalPort)
+                                            .putString("vpsSshUser", "root")
+                                            .putString("vpsHostFingerprint", fingerprint)
+                                            .apply();
+                                    char[] secret = password.getText().toString().toCharArray();
+                                    password.setText("");
+                                    if (secret.length == 0) {
+                                        Toast.makeText(this, "Введите SSH-пароль", Toast.LENGTH_SHORT).show();
+                                        return;
+                                    }
+                                    dialog.dismiss();
+                                    runVpsPreflight(address, finalPort, "root", fingerprint, secret);
+                                }).show();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        progress.dismiss();
+                        verify.setEnabled(true);
+                        Toast.makeText(this, "SSH-проверка не удалась: " + e.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    });
+                }
+            }, "mvv-ssh-fingerprint").start();
+        });
+        dialog.show();
+    }
+
+    private String readAssetText(String name) throws Exception {
+        try (InputStream in = getAssets().open(name);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void runVpsPreflight(String host, int port, String user, String fingerprint, char[] password) {
+        final String script;
+        try { script = readAssetText("preflight-ubuntu2204.sh"); }
+        catch (Exception e) {
+            java.util.Arrays.fill(password, '\\0');
+            Toast.makeText(this, "Не удалось открыть скрипт проверки: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setMessage("Проверяем Ubuntu 22.04, Docker, контейнеры и порты. Изменений на VPS не будет…")
+                .setCancelable(false).create();
+        progress.show();
+        new Thread(() -> {
+            try {
+                VpsSshClient.Result result = VpsSshClient.runScript(
+                        host, port, user, password, fingerprint, host, script, 120000);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    String output = result.stdout + (result.stderr.isEmpty() ? "" : "\n" + result.stderr);
+                    if (!result.isSuccess() || !output.contains("PREFLIGHT ONLY")) {
+                        new AlertDialog.Builder(this).setTitle("Проверка VPS не пройдена")
+                                .setMessage(output.isEmpty() ? "Сервер не вернул результат проверки." : output)
+                                .setPositiveButton("Закрыть", null).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Предварительная проверка завершена")
+                            .setMessage(output + "\n\nСледующий этап установит Docker при необходимости, "
+                                    + "AmneziaWG 3.1 и локальный API, затем создаст первый профиль. "
+                                    + "Существующие контейнеры не будут принудительно пересоздаваться. "
+                                    + "Для установки потребуется ещё раз ввести SSH-пароль.")
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Показать план установки", (d, which) ->
+                                    showVpsInstallPlan(host, port, user, fingerprint))
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    Toast.makeText(this, "Ошибка SSH-проверки: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "mvv-vps-preflight").start();
+    }
+
+    private void showVpsInstallPlan(String host, int port, String user, String fingerprint) {
+        String plan = "Будут выполнены действия на " + host + ":\n\n"
+                + "• Установка Docker и Compose, если их нет.\n"
+                + "• Установка AmneziaWG 3.1 в контейнер amnezia-awg2, если его нет.\n"
+                + "• Существующие контейнеры и ключи не будут удаляться или пересоздаваться. "
+                + "При обнаружении старого AWG-контейнера установка остановится для ручной проверки.\n"
+                + "• Установка Amnezia API версии 2.0.0; API будет слушать только 127.0.0.1:4001 "
+                + "и будет доступен через SSH, а не из интернета.\n"
+                + "• Создание первого клиентского профиля AmneziaWG 3.1 и его зашифрованное сохранение на телефоне.\n\n"
+                + "Будет опубликован UDP-порт 55424 для VPN. Правила firewall автоматически не меняются.";
+        new AlertDialog.Builder(this).setTitle("План изменений VPS")
+                .setMessage(plan)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Подтверждаю установку", (d, which) ->
+                        showVpsPasswordPrompt(host, port, user, fingerprint))
+                .show();
+    }
+
+    private void showVpsPasswordPrompt(String host, int port, String user, String fingerprint) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(16));
+        box.addView(Ui.text(this, "Подтверждение установки", 19, Ui.TEXT, true));
+        box.addView(Ui.text(this, "Введите root-пароль ещё раз. Он используется только для этого SSH-сеанса.",
+                12, Ui.HINT, false));
+        EditText password = Ui.password(this, "SSH пароль");
+        box.addView(password);
+        Button install = Ui.primary(this, "Установить AmneziaWG 3.1 и API", 14);
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = dp(14);
+        box.addView(install, lp);
+        Dialog dialog = Ui.dialog(this, box);
+        install.setOnClickListener(v -> {
+            char[] secret = password.getText().toString().toCharArray();
+            password.setText("");
+            if (secret.length == 0) {
+                Toast.makeText(this, "Введите SSH-пароль", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            runVpsProvision(host, port, user, fingerprint, secret);
+        });
+        dialog.show();
+    }
+
+    private void runVpsProvision(String host, int port, String user, String fingerprint, char[] password) {
+        final String script;
+        try { script = readAssetText("provision-ubuntu2204.sh"); }
+        catch (Exception e) {
+            java.util.Arrays.fill(password, '\\0');
+            Toast.makeText(this, "Не удалось открыть установщик: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setMessage("Настраиваем VPS. Это может занять несколько минут…")
+                .setCancelable(false).create();
+        progress.show();
+        new Thread(() -> {
+            try {
+                VpsSshClient.Result result = VpsSshClient.runScript(
+                        host, port, user, password, fingerprint, host, script, 15 * 60 * 1000);
+                String apiKey = markerValue(result.stdout, "PROXYA_API_KEY=");
+                String vpnUri = markerValue(result.stdout, "PROXYA_VPN_URI=");
+                String clientId = markerValue(result.stdout, "PROXYA_CLIENT_ID=");
+                String safeOutput = result.stdout
+                        .replaceAll("(?m)^PROXYA_API_KEY=.*$", "[API-ключ сохранён в зашифрованном виде]")
+                        .replaceAll("(?m)^PROXYA_VPN_URI=.*$", "[VPN-профиль получен и проверяется]");
+                if (!result.isSuccess())
+                    throw new IllegalStateException("Код завершения: " + result.exitCode
+                            + "\n" + safeOutput + "\n" + result.stderr);
+                if (apiKey.isEmpty() || vpnUri.isEmpty())
+                    throw new IllegalStateException("Установщик не вернул API-ключ или профиль.\n" + safeOutput);
+                String config = AwgProfileDecoder.toConfig(vpnUri);
+                org.amnezia.awg.config.Config.parse(
+                        new java.io.ByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8)));
+                Prefs.sp(this).edit()
+                        .putString("vpsHost", host)
+                        .putInt("vpsSshPort", port)
+                        .putString("vpsSshUser", user)
+                        .putString("vpsHostFingerprint", fingerprint)
+                        .putString("amneziaApiKey", Vault.enc(apiKey))
+                        .putString("awgClientId", clientId)
+                        .putString("awgConfig", Vault.enc(config))
+                        .putBoolean("useAwg", true)
+                        .apply();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    pending = false;
+                    Toast.makeText(this, "VPS настроен, профиль AmneziaWG 3.1 сохранён", Toast.LENGTH_LONG).show();
+                    refresh();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    new AlertDialog.Builder(this).setTitle("Не удалось завершить установку")
+                            .setMessage(e.getMessage() == null ? "Неизвестная ошибка" : e.getMessage())
+                            .setPositiveButton("Закрыть", null).show();
+                });
+            }
+        }, "mvv-vps-provision").start();
+    }
+
+    private static String markerValue(String output, String marker) {
+        if (output == null) return "";
+        for (String line : output.split("\\r?\\n")) {
+            if (line.startsWith(marker)) return line.substring(marker.length()).trim();
+        }
+        return "";
     }
 
     /* ───────── запуск VPN ───────── */
