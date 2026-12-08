@@ -4,7 +4,7 @@ Status: embedded AWG engine dependency and manual profile import/connect path ar
 
 ## User-selected profile
 
-- VPS OS: Ubuntu 22.04
+- VPS OS: Ubuntu 22.04 и 24.04
 - SSH account: root
 - SSH authentication: password entered interactively for first-time provisioning
 - VPN: AmneziaWG 3.1 only
@@ -33,18 +33,18 @@ The current Proxya `ProxyVpnService` remains the proxy backend. AWG mode uses th
 - Upstream AmneziaWG Android source is pinned as a recursive Git submodule at commit `ff15093bf3856fea0947923474870b86efb682f0` (upstream version 3.1.4).
 - The `:awg-tunnel` Gradle module builds the upstream native Go and C/C++ libraries.
 - The app can import a standard AWG `.conf` file or an Amnezia `vpn://` envelope, decode and validate it with the upstream parser, encrypt it with Android Keystore, select proxy or AWG mode, and start/stop the embedded backend manually.
-- The in-app VPS wizard captures the SSH host key without sending a password, requires explicit fingerprint confirmation, pins the key, runs a read-only Ubuntu 22.04 preflight, and shows a separate installation plan before any changes.
+- The in-app VPS wizard captures the SSH host key without sending a password, requires explicit fingerprint confirmation, pins the key, runs a read-only Ubuntu 22.04 и 24.04 preflight, and shows a separate installation plan before any changes.
 - The bundled installer pins the Amnezia Protocols and Amnezia API commits, avoids `--force`, refuses unreviewed legacy AWG containers, installs the API on loopback only, creates the first AWG3 client, and returns its `vpn://` profile for encrypted storage. The SSH password is not persisted.
 - CI has produced successful native release builds. This is a build check only; no physical-device handshake or real VPS provisioning test has been completed.
 - Ongoing API client management, profile revocation, and site/domain routing are still pending.
 
-## First-time Ubuntu 22.04 provisioning
+## First-time Ubuntu 22.04 и 24.04 provisioning
 
 1. Ask for VPS host, SSH port, username and password in a dedicated one-time setup screen. Never log or persist the password.
 2. Connect over SSH and verify the host key. First connection must show the fingerprint and require explicit user confirmation; reject changed host keys.
 3. Run read-only preflight first: OS/version, architecture, free disk/RAM, Docker status, firewall status, existing Amnezia containers, listening ports and existing API installation.
 4. Show a review screen before any changes. Never remove/replace existing containers, firewall rules or VPN configs without explicit confirmation and a backup.
-5. Install/verify AmneziaWG 3.1 using the upstream supported installation procedure for Ubuntu 22.04. Pin release/version and verify downloaded artifacts. Do not run opaque `curl | bash` commands without integrity/version checks.
+5. Install/verify AmneziaWG 3.1 using the upstream supported installation procedure for Ubuntu 22.04 и 24.04. Pin release/version and verify downloaded artifacts. Do not run opaque `curl | bash` commands without integrity/version checks.
 6. Install the Amnezia API only after confirming compatibility with the installed AmneziaWG container. Keep it bound to loopback/private access; do not expose its privileged API port publicly.
 7. Generate a random API key on the VPS. Prefer an SSH local port-forward for API traffic so the API key and management interface are not exposed to the public Internet.
 8. Create one client profile through the API, retrieve the supported AWG3 configuration, validate it with the Android AWG config parser, and encrypt it at rest using Android Keystore.
