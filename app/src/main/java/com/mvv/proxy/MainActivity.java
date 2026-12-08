@@ -268,6 +268,18 @@ public class MainActivity extends Activity {
         appsSummary.setPadding(0, dp(8), 0, 0);
         settingsCard.addView(appsSummary);
 
+        settingsCard.addView(Ui.label(this, "ТИП ПОДКЛЮЧЕНИЯ"));
+        Switch awgMode = toggleRow("Использовать AmneziaWG 3.1 вместо proxy");
+        awgMode.setChecked(Prefs.sp(this).getBoolean("useAwg", false));
+        awgMode.setOnCheckedChangeListener((button, checked) -> {
+            Prefs.sp(this).edit().putBoolean("useAwg", checked).apply();
+            if (checked && Prefs.sp(this).getString("awgConfig", "").isEmpty()) {
+                Toast.makeText(this, "Сначала импортируйте профиль AmneziaWG", Toast.LENGTH_LONG).show();
+                awgMode.setChecked(false);
+            }
+        });
+        settingsCard.addView(awgMode);
+
         settingsCard.addView(Ui.label(this, "ПАРАМЕТРЫ"));
         bypassLocal = toggleRow("Локальные адреса — напрямую");
         settingsCard.addView(bypassLocal);
@@ -817,7 +829,12 @@ public class MainActivity extends Activity {
             return;
         }
         String awgStored = Prefs.sp(this).getString("awgConfig", "");
-        boolean hasAwg = !awgStored.isEmpty();
+        boolean useAwg = Prefs.sp(this).getBoolean("useAwg", false);
+        boolean hasAwg = useAwg && !awgStored.isEmpty();
+        if (useAwg && awgStored.isEmpty()) {
+            Toast.makeText(this, "Импортируйте профиль AmneziaWG 3.1", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!hasAwg && Servers.selected(this) == null) {
             Toast.makeText(this, "Добавьте proxy-сервер или импортируйте профиль AmneziaWG", Toast.LENGTH_LONG).show();
             return;
@@ -854,8 +871,11 @@ public class MainActivity extends Activity {
             String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
             org.amnezia.awg.config.Config.parse(
                     new java.io.ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
-            Prefs.sp(this).edit().putString("awgConfig", Vault.enc(text)).apply();
-            Toast.makeText(this, "Профиль AmneziaWG сохранён в зашифрованном виде", Toast.LENGTH_LONG).show();
+            Prefs.sp(this).edit()
+                    .putString("awgConfig", Vault.enc(text))
+                    .putBoolean("useAwg", true)
+                    .apply();
+            Toast.makeText(this, "Профиль AmneziaWG сохранён в зашифрованном виде и выбран", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Не удалось импортировать AWG: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
