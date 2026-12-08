@@ -3,8 +3,17 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- список приложений с иконкой запуска — для выбора в раздельном туннелировании -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="MVV proxy"

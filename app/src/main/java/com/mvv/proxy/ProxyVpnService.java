@@ -80,7 +80,19 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
             b.addDnsServer("10.8.0.1");
             b.setMtu(1500);
             b.setBlocking(true);
-            try { b.addDisallowedApplication(getPackageName()); selfExcluded = true; } catch (Exception ignored) { /* не критично */ }
+            int allowed = 0;
+            if (Prefs.appsOnly(this)) {
+                for (String pkg : Prefs.apps(this)) {
+                    try { b.addAllowedApplication(pkg); allowed++; } catch (Exception ignored) { /* приложение удалено */ }
+                }
+                if (allowed == 0) addLog("Список приложений пуст — через VPN идут все приложения.");
+            }
+            if (allowed > 0) {
+                selfExcluded = true;   // само приложение не в списке — через туннель не идёт
+                addLog("Через VPN идут только выбранные приложения: " + allowed);
+            } else {
+                try { b.addDisallowedApplication(getPackageName()); selfExcluded = true; } catch (Exception ignored) { /* не критично */ }
+            }
 
             ParcelFileDescriptor fd = b.establish();
             if (fd == null) {

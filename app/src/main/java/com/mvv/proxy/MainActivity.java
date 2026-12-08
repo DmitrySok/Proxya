@@ -22,6 +22,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -33,6 +34,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +53,7 @@ public class MainActivity extends Activity {
     private static final String[] MODES = {"selected", "all", "except"};
     private static final String[] MODE_TITLES = {
             "Только сайты из списка", "Всё через прокси", "Всё, кроме сайтов из списка"};
+    private static final String[] APP_MODE_TITLES = {"Все приложения", "Только выбранные"};
 
     private PowerButton power;
     private TextView status, subStatus, gear, logLink, logView, serversHint, sitesEmpty;
@@ -54,6 +62,26 @@ public class MainActivity extends Activity {
     private EditText siteInput;
     private Switch bypassLocal, blockOnFail;
     private final TextView[] modeRows = new TextView[3];
+    private final TextView[] appModeRows = new TextView[2];
+    private TextView appsSummary;
+    private Switch secureSwitch;
+    private boolean appsOnly;
+
+    // пинг серверов
+    private final Map<String, TextView> pingViews = new HashMap<>();
+    private final Map<String, Integer> pings = new ConcurrentHashMap<>();
+    private final ExecutorService pingPool = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "mvv-ping");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile boolean pingBusy;
+    private final Runnable pingTick = new Runnable() {
+        @Override public void run() {
+            runPings();
+            handler.postDelayed(this, 5000);
+        }
+    };
 
     private final List<String> siteList = new ArrayList<>();
     private int modeIndex;
@@ -205,11 +233,35 @@ public class MainActivity extends Activity {
         sitesEmpty.setPadding(0, dp(10), 0, 0);
         settingsCard.addView(sitesEmpty);
 
+        settingsCard.addView(Ui.label(this, "ПРИЛОЖЕНИЯ"));
+        for (int i = 0; i < APP_MODE_TITLES.length; i++) {
+            final int idx = i;
+            TextView t = Ui.text(this, "", 14, Ui.MUTED, false);
+            t.setPadding(dp(14), dp(12), dp(14), dp(12));
+            t.setOnClickListener(v -> {
+                setAppsOnly(idx == 1);
+                if (idx == 1 && Prefs.apps(this).isEmpty()) pickApps();
+            });
+            appModeRows[i] = t;
+            LinearLayout.LayoutParams aml = matchWrap();
+            aml.bottomMargin = dp(8);
+            settingsCard.addView(t, aml);
+        }
+        Button pickAppsBtn = Ui.ghost(this, "Выбрать приложения", Ui.GREEN);
+        pickAppsBtn.setOnClickListener(v -> pickApps());
+        settingsCard.addView(pickAppsBtn,
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        appsSummary = Ui.text(this, "", 12, Ui.HINT, false);
+        appsSummary.setPadding(0, dp(8), 0, 0);
+        settingsCard.addView(appsSummary);
+
         settingsCard.addView(Ui.label(this, "ПАРАМЕТРЫ"));
         bypassLocal = toggleRow("Локальные адреса — напрямую");
         settingsCard.addView(bypassLocal);
         blockOnFail = toggleRow("Блокировать, если прокси недоступен");
         settingsCard.addView(blockOnFail);
+        secureSwitch = toggleRow("Скрывать окно приложения от скриншотов и превью");
+        settingsCard.addView(secureSwitch);
 
         TextView killHint = Ui.text(this,
                 "Защита от утечек при сбоях: в системных настройках VPN откройте ⚙ рядом с MVV proxy и включите "
@@ -264,12 +316,16 @@ public class MainActivity extends Activity {
         load();
         bypassLocal.setOnCheckedChangeListener((b, c) -> saveSettings());
         blockOnFail.setOnCheckedChangeListener((b, c) -> saveSettings());
+        secureSwitch.setOnCheckedChangeListener((b, c) -> {
+            Prefs.sp(this).edit().putBoolean("secure", c).apply();
+            applySecure(c);
+        });
 
         if (savedInstanceState == null) {
             handler.post(() -> {
                 if (getIntent().getBooleanExtra("autostart", false)) {
                     getIntent().removeExtra("autostart");
-                    onToggle();
+                    startIfIdle();
                 } else if (Servers.selected(MainActivity.this) == null) {
                     showServerDialog(null);   // первый запуск: сразу предлагаем добавить сервер
                 }
@@ -282,18 +338,25 @@ public class MainActivity extends Activity {
         setIntent(intent);
         if (intent.getBooleanExtra("autostart", false)) {
             intent.removeExtra("autostart");
-            onToggle();
+            startIfIdle();
         }
     }
 
     @Override protected void onResume() {
         super.onResume();
         handler.post(tick);
+        handler.post(pingTick);   // пока приложение открыто — пинг каждые 5 секунд
     }
 
     @Override protected void onPause() {
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(pingTick);
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        pingPool.shutdownNow();
+        super.onDestroy();
     }
 
     @Override protected void onStop() {
@@ -374,6 +437,12 @@ public class MainActivity extends Activity {
                 + (selected ? " · выбран" : ""), 12, selected ? Ui.GREEN : Ui.MUTED, false));
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        TextView ping = Ui.text(this, "…", 12, Ui.MUTED, true);
+        ping.setGravity(Gravity.CENTER);
+        pingViews.put(s.id, ping);
+        row.addView(ping, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
         TextView edit = Ui.text(this, "✎", 20, Ui.MUTED, false);
         edit.setGravity(Gravity.CENTER);
         edit.setOnClickListener(v -> showServerDialog(s));
@@ -387,6 +456,7 @@ public class MainActivity extends Activity {
         String sig = sb.toString();
         if (sig.equals(lastSig)) return;
         lastSig = sig;
+        pingViews.clear();
         serverList.removeAllViews();
         if (list.isEmpty()) {
             TextView h = Ui.text(this, "Серверов пока нет", 13, Ui.HINT, false);
@@ -400,6 +470,7 @@ public class MainActivity extends Activity {
             lp.bottomMargin = dp(8);
             serverList.addView(serverItem(s, i, sel != null && s.id.equals(sel.id)), lp);
         }
+        updatePingViews();
     }
 
     private void showServerDialog(final Servers.Server existing) {
@@ -454,7 +525,7 @@ public class MainActivity extends Activity {
         box.addView(u);
 
         box.addView(Ui.label(this, "ПАРОЛЬ (НЕОБЯЗАТЕЛЬНО)"));
-        final EditText pw = Ui.field(this, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText pw = Ui.password(this, "");
         pw.setText(s.pass);
         box.addView(pw);
 
@@ -511,7 +582,11 @@ public class MainActivity extends Activity {
             s.user = u.getText().toString();
             s.pass = pw.getText().toString();
             if (addrChanged) s.country = "";
-            Servers.upsert(this, s, isNew);
+            if (!Servers.upsert(this, s, isNew)) {
+                err.setText("Не удалось надёжно сохранить пароль на этом устройстве — сервер не сохранён");
+                err.setVisibility(View.VISIBLE);
+                return;
+            }
             if (addrChanged) lookupTried.remove(s.id);
             dref[0].dismiss();
             lastSig = "";
@@ -527,6 +602,40 @@ public class MainActivity extends Activity {
 
         dref[0] = Ui.dialog(this, box);
         dref[0].show();
+    }
+
+    private void runPings() {
+        if (pingBusy) return;
+        final List<Servers.Server> list = Servers.list(this);
+        if (list.isEmpty()) return;
+        pingBusy = true;
+        final AtomicInteger left = new AtomicInteger(list.size());
+        for (final Servers.Server s : list) {
+            pingPool.execute(() -> {
+                int ms = Pinger.FAIL;
+                try { ms = Pinger.tcp(s.host, s.port, 2500); } catch (Exception ignored) { /* нет ответа */ }
+                pings.put(s.id, ms);
+                if (left.decrementAndGet() == 0) pingBusy = false;
+                runOnUiThread(this::updatePingViews);
+            });
+        }
+    }
+
+    private void updatePingViews() {
+        for (Map.Entry<String, TextView> e : pingViews.entrySet()) {
+            Integer ms = pings.get(e.getKey());
+            TextView t = e.getValue();
+            if (ms == null) {
+                t.setText("…");
+                t.setTextColor(Ui.MUTED);
+            } else if (ms < 0) {
+                t.setText("нет связи");
+                t.setTextColor(Ui.RED);
+            } else {
+                t.setText(ms + " мс");
+                t.setTextColor(ms < 120 ? Ui.GREEN : ms < 300 ? Ui.AMBER : Ui.RED);
+            }
+        }
     }
 
     private void startLookup(final String id, final String host) {
@@ -558,6 +667,50 @@ public class MainActivity extends Activity {
     }
 
     /* ───────── настройки ───────── */
+
+    /** Внешний интент может только включить VPN, но не выключить. */
+    private void startIfIdle() {
+        if (!ProxyVpnService.running && !ProxyVpnService.starting) onToggle();
+    }
+
+    private void applySecure(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void setAppsOnly(boolean only) {
+        appsOnly = only;
+        Prefs.sp(this).edit().putString("appMode", only ? "only" : "all").apply();
+        styleAppModes();
+        if (ProxyVpnService.running) {
+            Toast.makeText(this, "Применится после перезапуска VPN", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void pickApps() {
+        AppPicker.show(this, new HashSet<>(Prefs.apps(this)), selected -> {
+            Prefs.sp(this).edit().putString("apps", String.join("\n", selected)).apply();
+            if (!selected.isEmpty() && !appsOnly) setAppsOnly(true);
+            else styleAppModes();
+            if (ProxyVpnService.running) {
+                Toast.makeText(this, "Применится после перезапуска VPN", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void styleAppModes() {
+        for (int i = 0; i < appModeRows.length; i++) {
+            boolean on = (i == 1) == appsOnly;
+            appModeRows[i].setText((on ? "●  " : "○  ") + APP_MODE_TITLES[i]);
+            appModeRows[i].setTextColor(on ? Ui.TEXT : Ui.MUTED);
+            appModeRows[i].setBackground(Ui.ripple(this,
+                    Ui.shape(this, Ui.FIELD, 12, on ? Ui.GREEN : Ui.LINE, on ? 2 : 1), 12));
+        }
+        int n = Prefs.apps(this).size();
+        appsSummary.setText(!appsOnly ? "Через VPN идут все приложения"
+                : n == 0 ? "Список пуст — выберите приложения, пока он пуст, через VPN идут все"
+                : "Через VPN идут только выбранные приложения: " + n);
+    }
 
     private void styleModes() {
         for (int i = 0; i < modeRows.length; i++) {
@@ -595,6 +748,10 @@ public class MainActivity extends Activity {
         String mode = p.getString("mode", "all");
         modeIndex = 1;   // по умолчанию «Всё через прокси»
         for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) modeIndex = i;
+        appsOnly = Prefs.appsOnly(this);
+        secureSwitch.setChecked(p.getBoolean("secure", false));
+        applySecure(secureSwitch.isChecked());
+        styleAppModes();
         styleModes();
         rebuildChips();
         loading = false;

@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Список сохранённых серверов и выбранный сервер. */
+/** Список сохранённых серверов и выбранный сервер. Пароли хранятся только в зашифрованном виде. */
 final class Servers {
     private Servers() {}
 
@@ -23,9 +23,20 @@ final class Servers {
         String user = "";
         String pass = "";
         String country = "";   // двухбуквенный код страны, например DE
+
+        Server copy() {
+            Server s = new Server();
+            s.id = id; s.scheme = scheme; s.host = host; s.port = port;
+            s.user = user; s.pass = pass; s.country = country;
+            return s;
+        }
     }
 
     private static final String KEY = "servers", SEL = "selected";
+
+    // чтобы не расшифровывать пароли через Keystore на каждый запрос списка
+    private static String cacheRaw;
+    private static List<Server> cache;
 
     private static SharedPreferences sp(Context c) { return Prefs.sp(c); }
 
@@ -36,9 +47,15 @@ final class Servers {
         o.put("host", s.host);
         o.put("port", s.port);
         o.put("user", s.user);
-        o.put("pass", s.pass);
+        o.put("pass", Vault.enc(s.pass));
         o.put("country", s.country);
         return o;
+    }
+
+    private static List<Server> copyOf(List<Server> l) {
+        List<Server> out = new ArrayList<>();
+        for (Server s : l) out.add(s.copy());
+        return out;
     }
 
     static synchronized List<Server> list(Context c) {
@@ -55,13 +72,16 @@ final class Servers {
                 s.user = p.getString("user", "");
                 s.pass = p.getString("pass", "");
                 out.add(s);
-                save(c, out);
-                p.edit().putString(SEL, s.id).apply();
+                if (save(c, out)) {
+                    p.edit().putString(SEL, s.id).remove("pass").remove("user").apply();
+                }
             }
             return out;
         }
+        String raw = p.getString(KEY, "[]");
+        if (raw.equals(cacheRaw) && cache != null) return copyOf(cache);
         try {
-            JSONArray a = new JSONArray(p.getString(KEY, "[]"));
+            JSONArray a = new JSONArray(raw);
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 Server s = new Server();
@@ -70,20 +90,27 @@ final class Servers {
                 s.host = o.optString("host", "");
                 s.port = o.optInt("port", 1080);
                 s.user = o.optString("user", "");
-                s.pass = o.optString("pass", "");
+                s.pass = Vault.dec(o.optString("pass", ""));
                 s.country = o.optString("country", "");
                 out.add(s);
             }
         } catch (JSONException ignored) { /* пустой список */ }
+        cacheRaw = raw;
+        cache = copyOf(out);
         return out;
     }
 
-    static synchronized void save(Context c, List<Server> l) {
+    /** false — если пароль не удалось зашифровать; тогда ничего не записывается. */
+    static synchronized boolean save(Context c, List<Server> l) {
         JSONArray a = new JSONArray();
         try {
             for (Server s : l) a.put(toJson(s));
-        } catch (JSONException ignored) { /* не должно случиться */ }
+        } catch (JSONException | RuntimeException e) {
+            return false;
+        }
         sp(c).edit().putString(KEY, a.toString()).apply();
+        cacheRaw = null;
+        return true;
     }
 
     static synchronized Server selected(Context c) {
@@ -97,15 +124,16 @@ final class Servers {
         sp(c).edit().putString(SEL, id).apply();
     }
 
-    static synchronized void upsert(Context c, Server s, boolean makeSelected) {
+    static synchronized boolean upsert(Context c, Server s, boolean makeSelected) {
         List<Server> l = list(c);
         boolean found = false;
         for (int i = 0; i < l.size(); i++) {
             if (l.get(i).id.equals(s.id)) { l.set(i, s); found = true; break; }
         }
         if (!found) l.add(s);
-        save(c, l);
+        if (!save(c, l)) return false;
         if (makeSelected || !found) select(c, s.id);
+        return true;
     }
 
     static synchronized void delete(Context c, String id) {

@@ -5,6 +5,9 @@ import android.content.SharedPreferences;
 
 import com.mvv.proxy.engine.Config;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Хранение настроек и сборка Config для движка. */
 final class Prefs {
     private Prefs() {}
@@ -33,5 +36,19 @@ final class Prefs {
             cfg.server = cs;
         }
         return cfg;
+    }
+
+    /** Приложения, выбранные для раздельного туннелирования. */
+    static List<String> apps(Context c) {
+        List<String> out = new ArrayList<>();
+        for (String s : sp(c).getString("apps", "").split("[\\s,;]+")) {
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+
+    /** true — через VPN идут только выбранные приложения. */
+    static boolean appsOnly(Context c) {
+        return "only".equals(sp(c).getString("appMode", "all"));
     }
 }

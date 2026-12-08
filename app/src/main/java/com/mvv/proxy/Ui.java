@@ -126,7 +126,42 @@ final class Ui {
             w.setLayout((int) (a.getResources().getDisplayMetrics().widthPixels * 0.92f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            copySecure(a, w);
         }
         return d;
+    }
+
+    /** Поле пароля: при вводе показываются только звёздочки, автозаполнение и подсказки отключены. */
+    static EditText password(Context c, String hint) {
+        EditText e = field(c, hint, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        e.setTransformationMethod(new StarMask());   // после field(): setSingleLine сбрасывает маскировку
+        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        return e;
+    }
+
+    /** Высокое окно (список) без прокрутки-обёртки. */
+    static Dialog sheet(Activity a, View content) {
+        Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        content.setBackground(shape(a, CARD, 22, LINE, 1));
+        d.setContentView(content);
+        d.setCanceledOnTouchOutside(true);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout((int) (a.getResources().getDisplayMetrics().widthPixels * 0.94f),
+                    (int) (a.getResources().getDisplayMetrics().heightPixels * 0.82f));
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            copySecure(a, w);
+        }
+        return d;
+    }
+
+    /** Если в приложении включена защита от скриншотов — распространяем её и на диалоги. */
+    private static void copySecure(Activity a, Window w) {
+        if ((a.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
     }
 }
