@@ -82,10 +82,18 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
             b.setBlocking(true);
             int allowed = 0;
             if (Prefs.appsOnly(this)) {
-                for (String pkg : Prefs.apps(this)) {
+                List<String> selectedApps = Prefs.apps(this);
+                if (selectedApps.isEmpty()) {
+                    addLog("Раздельное туннелирование не запущено: выберите хотя бы одно приложение.");
+                    return;
+                }
+                for (String pkg : selectedApps) {
                     try { b.addAllowedApplication(pkg); allowed++; } catch (Exception ignored) { /* приложение удалено */ }
                 }
-                if (allowed == 0) addLog("Список приложений пуст — через VPN идут все приложения.");
+                if (allowed == 0) {
+                    addLog("Раздельное туннелирование не запущено: выбранные приложения больше не установлены.");
+                    return;
+                }
             }
             if (allowed > 0) {
                 selfExcluded = true;   // само приложение не в списке — через туннель не идёт
