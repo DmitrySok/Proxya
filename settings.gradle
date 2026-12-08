@@ -1,3 +1,5 @@
+import com.android.build.api.dsl.SettingsExtension
+
 pluginManagement {
     repositories {
         google()
@@ -15,7 +17,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-android {
+configure(SettingsExtension) {
     buildToolsVersion = "36.0.0"
     compileSdk = 36
     minSdk = 24
