@@ -2,7 +2,6 @@ plugins {
     id 'com.android.application'
 }
 
-// Постоянный ключ подписи приходит из GitHub Actions через переменные окружения.
 def keystorePath = System.getenv("KEYSTORE_FILE")
 def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 
@@ -44,11 +43,13 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
     }
 }
 
 dependencies {
     implementation project(':awg-tunnel')
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
 }
 
 tasks.withType(JavaCompile).configureEach {
