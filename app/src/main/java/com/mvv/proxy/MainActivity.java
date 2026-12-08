@@ -6,6 +6,7 @@ import android.app.StatusBarManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -33,6 +34,9 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -48,6 +52,8 @@ import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
     private static final int REQ_VPN = 1;
+    private static final int REQ_AWG_IMPORT = 2;
+    private boolean pendingAwgStart;
     private static final String[] SCHEMES = {"socks5", "socks4", "http", "https"};
     private static final String[] SCHEME_TITLES = {"SOCKS5", "SOCKS4", "HTTP", "HTTPS"};
     private static final String[] MODES = {"selected", "all", "except"};
@@ -186,6 +192,13 @@ public class MainActivity extends Activity {
         asl.topMargin = dp(2);
         addServer.setOnClickListener(v -> showServerDialog(null));
         root.addView(addServer, asl);
+
+        Button importAwg = Ui.ghost(this, "Импортировать AmneziaWG 3.1", Ui.AMBER);
+        LinearLayout.LayoutParams awgImportParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        awgImportParams.topMargin = dp(8);
+        importAwg.setOnClickListener(v -> chooseAwgConfig());
+        root.addView(importAwg, awgImportParams);
 
         /* настройки (скрыты) */
         settingsCard = card();
@@ -789,23 +802,86 @@ public class MainActivity extends Activity {
     /* ───────── запуск VPN ───────── */
 
     private void onToggle() {
+        if (AwgTunnelController.isRunning()) {
+            pending = false;
+            new Thread(() -> {
+                try { AwgTunnelController.stop(); }
+                catch (Exception e) { ProxyVpnService.addLog("Ошибка остановки AmneziaWG: " + e); }
+                runOnUiThread(this::refresh);
+            }, "mvv-awg-stop").start();
+            return;
+        }
         if (ProxyVpnService.running || ProxyVpnService.starting) {
             pending = false;
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
             return;
         }
-        if (Servers.selected(this) == null) {
-            Toast.makeText(this, "Сначала добавьте сервер", Toast.LENGTH_SHORT).show();
-            showServerDialog(null);
+        String awgStored = Prefs.sp(this).getString("awgConfig", "");
+        boolean hasAwg = !awgStored.isEmpty();
+        if (!hasAwg && Servers.selected(this) == null) {
+            Toast.makeText(this, "Добавьте proxy-сервер или импортируйте профиль AmneziaWG", Toast.LENGTH_LONG).show();
             return;
         }
         saveSettings();
         pending = true;
+        pendingAwgStart = hasAwg;
         sawStarting = false;
         pendingSince = SystemClock.elapsedRealtime();
         Intent prepare = VpnService.prepare(this);
         if (prepare != null) startActivityForResult(prepare, REQ_VPN);
+        else if (hasAwg) startAwgVpn();
         else startVpn();
+    }
+
+    private void chooseAwgConfig() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        startActivityForResult(pick, REQ_AWG_IMPORT);
+    }
+
+    private void importAwgConfig(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            if (in == null) throw new IllegalStateException("Не удалось открыть файл");
+            byte[] buffer = new byte[8192];
+            int total = 0, n;
+            while ((n = in.read(buffer)) != -1) {
+                total += n;
+                if (total > 256 * 1024) throw new IllegalArgumentException("Файл конфигурации слишком большой");
+                out.write(buffer, 0, n);
+            }
+            String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            org.amnezia.awg.config.Config.parse(
+                    new java.io.ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+            Prefs.sp(this).edit().putString("awgConfig", Vault.enc(text)).apply();
+            Toast.makeText(this, "Профиль AmneziaWG сохранён в зашифрованном виде", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось импортировать AWG: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startAwgVpn() {
+        String stored = Prefs.sp(this).getString("awgConfig", "");
+        String config = Vault.dec(stored);
+        List<String> apps = Prefs.apps(this);
+        boolean only = Prefs.appsOnly(this);
+        new Thread(() -> {
+            try {
+                AwgTunnelController.start(getApplicationContext(), config, only, apps);
+                runOnUiThread(() -> {
+                    pending = false;
+                    Toast.makeText(this, "AmneziaWG подключён", Toast.LENGTH_SHORT).show();
+                    refresh();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    pending = false;
+                    Toast.makeText(this, "Ошибка AmneziaWG: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    refresh();
+                });
+            }
+        }, "mvv-awg-start").start();
     }
 
     private void startVpn() {
@@ -815,19 +891,26 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_AWG_IMPORT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null)
+                importAwgConfig(data.getData());
+            return;
+        }
         if (requestCode == REQ_VPN) {
             if (resultCode == RESULT_OK) {
                 pendingSince = SystemClock.elapsedRealtime();
-                startVpn();
+                if (pendingAwgStart) startAwgVpn(); else startVpn();
             } else {
                 pending = false;
+                pendingAwgStart = false;
                 ProxyVpnService.addLog("Разрешение на VPN не выдано.");
             }
         }
     }
 
     private void refresh() {
-        boolean on = ProxyVpnService.running;
+        boolean awgOn = AwgTunnelController.isRunning();
+        boolean on = ProxyVpnService.running || awgOn;
         if (on) {
             pending = false;
         } else if (ProxyVpnService.starting) {
@@ -850,7 +933,7 @@ public class MainActivity extends Activity {
         if (st == PowerButton.ON) {
             status.setText("Подключено");
             status.setTextColor(Ui.GREEN);
-            subStatus.setText(sel == null ? "" : serverTitle(sel, idx) + " · " + MODE_TITLES[modeIndex]);
+            subStatus.setText(awgOn ? "AmneziaWG 3.1" : (sel == null ? "" : serverTitle(sel, idx) + " · " + MODE_TITLES[modeIndex]));
         } else if (st == PowerButton.CONNECTING) {
             status.setText("Подключение…");
             status.setTextColor(Ui.AMBER);
