@@ -12,7 +12,8 @@ found() { command -v "$1" >/dev/null 2>&1; }
 
 . /etc/os-release
 info "Detected OS: ${PRETTY_NAME:-unknown}"
-[[ "${ID:-}" == "ubuntu" && "${VERSION_ID:-}" == "22.04" ]] || fail "This preflight currently supports Ubuntu 22.04 only. No changes have been made."
+[[ "${ID:-}" == "ubuntu" && ( "${VERSION_ID:-}" == "22.04" || "${VERSION_ID:-}" == "24.04" ) ]] || fail "Supported systems: Ubuntu 22.04 LTS and Ubuntu 24.04 LTS. No changes have been made."
+info "Supported release: Ubuntu ${VERSION_ID}"
 
 info "Kernel: $(uname -r)"
 info "Architecture: $(dpkg --print-architecture 2>/dev/null || uname -m)"
