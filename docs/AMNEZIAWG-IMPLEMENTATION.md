@@ -1,10 +1,10 @@
 # Proxya — AmneziaWG 3.1 integration
 
-Status: embedded AWG engine dependency and manual profile import/connect path are implemented on the feature branch; VPS provisioning is not implemented yet.
+Status: embedded AWG engine, manual profile import/connect, and guarded VPS provisioning for Ubuntu 22.04/24.04 are implemented on the feature branch; real VPS/device validation is still required.
 
 ## User-selected profile
 
-- VPS OS: Ubuntu 22.04 и 24.04
+- VPS OS: Ubuntu 22.04/24.04
 - SSH account: root
 - SSH authentication: password entered interactively for first-time provisioning
 - VPN: AmneziaWG 3.1 only
