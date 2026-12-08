@@ -155,6 +155,18 @@ for _ in $(seq 1 40); do
 done
 [[ "$ready" -eq 1 ]] || die "Amnezia API did not become healthy on loopback port 4001."
 
+CLIENT_NAME="Proxya-Android"
+request_body="$(jq -nc --arg name "$CLIENT_NAME" '{clientName:$name, protocol:"amneziawg3", expiresAt:null}')"
+create_response="$(curl -fsS --max-time 30 -X POST http://127.0.0.1:4001/clients \
+  -H "x-api-key: $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d "$request_body")"
+VPN_URI="$(printf '%s' "$create_response" | jq -r '.client.config // .config // empty')"
+CLIENT_ID="$(printf '%s' "$create_response" | jq -r '.client.id // .client.clientId // .id // empty')"
+[[ "$VPN_URI" == vpn://* ]] || die "API did not return a vpn:// AWG3 profile."
+
 log "Provisioning completed. API is bound to 127.0.0.1:4001 only."
 printf 'PROXYA_API_KEY=%s\n' "$API_KEY"
 printf 'PROXYA_AWG_PORT=%s\n' "$AWG_PORT"
+printf 'PROXYA_CLIENT_ID=%s\n' "$CLIENT_ID"
+printf 'PROXYA_VPN_URI=%s\n' "$VPN_URI"
