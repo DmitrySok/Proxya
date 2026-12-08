@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Proxya personal VPS provisioner for Ubuntu 22.04.
+# Proxya personal VPS provisioner for Ubuntu 22.04 and 24.04.
 # Run only after the user has reviewed and confirmed the plan over pinned SSH.
 set -Eeuo pipefail
 umask 077
 
-readonly EXPECTED_OS="22.04"
 readonly AWG_REPO="https://github.com/kyoresuas/amnezia-protocols.git"
 readonly AWG_COMMIT="9c6e9b6198b9a844682615e79f401f7ac327134e"
 readonly API_REPO="https://github.com/kyoresuas/amnezia-api.git"
@@ -23,7 +22,7 @@ need_root() { [[ "${EUID}" -eq 0 ]] || die "Run as root."; }
 need_root
 [[ -r /etc/os-release ]] || die "Cannot identify operating system."
 . /etc/os-release
-[[ "${ID:-}" == "ubuntu" && "${VERSION_ID:-}" == "$EXPECTED_OS" ]]   || die "Only Ubuntu $EXPECTED_OS is supported by this installer."
+[[ "${ID:-}" == "ubuntu" && ( "${VERSION_ID:-}" == "22.04" || "${VERSION_ID:-}" == "24.04" ) ]] || die "Supported systems: Ubuntu 22.04 LTS and Ubuntu 24.04 LTS."
 
 [[ "$AWG_PORT" =~ ^[0-9]{1,5}$ ]] && (( AWG_PORT >= 1 && AWG_PORT <= 65535 ))   || die "Invalid AWG UDP port."
 [[ "$AWG_SUBNET" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Invalid AWG subnet."
