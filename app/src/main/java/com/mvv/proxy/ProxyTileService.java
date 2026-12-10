@@ -51,7 +51,7 @@ public class ProxyTileService extends TileService {
         if (ProxyVpnService.running || ProxyVpnService.starting) {
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
             apply(false, "Отключено");          // сразу гасим, не дожидаясь сервиса
-        } else if (Servers.selected(this) == null || VpnService.prepare(this) != null) {
+        } else if (Servers.selected(this) == null || Servers.migrationPending() || VpnService.prepare(this) != null) {
             openApp();   // нужен сервер или разрешение на VPN — это спрашивается в приложении
         } else {
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_START));
@@ -73,7 +73,7 @@ public class ProxyTileService extends TileService {
     private void apply(boolean activeState, String subtitle) {
         Tile t = getQsTile();
         if (t == null) return;
-        t.setLabel("MVV proxy");
+        t.setLabel("Proxya");
         t.setState(activeState ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(subtitle);
         t.updateTile();

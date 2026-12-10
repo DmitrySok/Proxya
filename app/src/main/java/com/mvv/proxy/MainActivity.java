@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(Ui.text(this, "MVV proxy", 22, Ui.TEXT, true),
+        header.addView(Ui.text(this, "Proxya", 22, Ui.TEXT, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         gear = Ui.text(this, "⚙", 26, Ui.MUTED, false);
         gear.setPadding(dp(12), dp(4), dp(4), dp(4));
@@ -264,7 +264,7 @@ public class MainActivity extends Activity {
         settingsCard.addView(secureSwitch);
 
         TextView killHint = Ui.text(this,
-                "Защита от утечек при сбоях: в системных настройках VPN откройте ⚙ рядом с MVV proxy и включите "
+                "Защита от утечек при сбоях: в системных настройках VPN откройте ⚙ рядом с Proxya и включите "
                 + "«Постоянная VPN» и «Блокировать соединения без VPN».", 12, Ui.HINT, false);
         killHint.setPadding(0, dp(10), 0, dp(6));
         settingsCard.addView(killHint);
@@ -654,7 +654,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 StatusBarManager sbm = getSystemService(StatusBarManager.class);
-                sbm.requestAddTileService(new ComponentName(this, ProxyTileService.class), "MVV proxy",
+                sbm.requestAddTileService(new ComponentName(this, ProxyTileService.class), "Proxya",
                         Icon.createWithResource(this, R.drawable.ic_tile), getMainExecutor(),
                         new Consumer<Integer>() {
                             @Override public void accept(Integer result) { /* ответ системы не нужен */ }
@@ -662,7 +662,7 @@ public class MainActivity extends Activity {
                 return;
             } catch (Exception ignored) { /* покажем ручную инструкцию */ }
         }
-        Toast.makeText(this, "Потяните шторку вниз → значок ✎ (изменить) → перетащите плитку «MVV proxy»",
+        Toast.makeText(this, "Потяните шторку вниз → значок ✎ (изменить) → перетащите плитку «Proxya»",
                 Toast.LENGTH_LONG).show();
     }
 
@@ -792,6 +792,11 @@ public class MainActivity extends Activity {
         if (ProxyVpnService.running || ProxyVpnService.starting) {
             pending = false;
             startService(new Intent(this, ProxyVpnService.class).setAction(ProxyVpnService.ACTION_STOP));
+            return;
+        }
+        Servers.list(this); // performs one-time migration of legacy plaintext credentials
+        if (Servers.migrationPending()) {
+            Toast.makeText(this, "Не удалось безопасно зашифровать старый пароль. Подключение заблокировано.", Toast.LENGTH_LONG).show();
             return;
         }
         if (Servers.selected(this) == null) {

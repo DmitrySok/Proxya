@@ -16,7 +16,7 @@
         android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="MVV proxy"
+        android:label="Proxya"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity

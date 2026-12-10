@@ -16,7 +16,7 @@ import android.view.animation.LinearInterpolator;
 /** Круглая кнопка питания: пульсирующие кольца при включении, вращающаяся дуга при подключении. */
 final class PowerButton extends View {
     static final int OFF = 0, CONNECTING = 1, ON = 2;
-    private static final int C_OFF = 0xFF6B7499, C_ON = 0xFF22E3A5, C_BUSY = 0xFFFFB84D;
+    private static final int C_OFF = 0xFF6B7499, C_ON = 0xFF63C7F2, C_BUSY = 0xFFF2C66D;
 
     private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -38,7 +38,7 @@ final class PowerButton extends View {
         line.setStrokeCap(Paint.Cap.ROUND);
         glow.setStyle(Paint.Style.FILL);
         setClickable(true);
-        setContentDescription("Включить или выключить VPN");
+        setContentDescription("Включить или выключить прокси");
     }
 
     int getState() { return state; }
@@ -116,7 +116,7 @@ final class PowerButton extends View {
         cx = w / 2f;
         cy = h / 2f;
         r = Math.min(w, h) * 0.30f;
-        faceGradient = new LinearGradient(cx, cy - r, cx, cy + r, 0xFF2A3157, 0xFF121528, Shader.TileMode.CLAMP);
+        faceGradient = new LinearGradient(cx, cy - r, cx, cy + r, 0xFF1B3852, 0xFF091827, Shader.TileMode.CLAMP);
     }
 
     private int stateColor() {

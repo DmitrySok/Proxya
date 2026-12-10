@@ -24,10 +24,11 @@ import android.widget.TextView;
 final class Ui {
     private Ui() {}
 
-    static final int BG_TOP = 0xFF0E1224, BG_BOTTOM = 0xFF1A1F3C;
-    static final int CARD = 0xFF1B2040, FIELD = 0xFF121734, LINE = 0xFF2A3157;
-    static final int TEXT = 0xFFFFFFFF, MUTED = 0xFF9AA3C7, HINT = 0xFF6B7499;
-    static final int GREEN = 0xFF22E3A5, AMBER = 0xFFFFB84D, RED = 0xFFFF6B7A;
+    // Midnight palette: deep navy surfaces with a restrained cool-blue accent.
+    static final int BG_TOP = 0xFF071321, BG_BOTTOM = 0xFF0B1B2E;
+    static final int CARD = 0xFF10243A, FIELD = 0xFF0A192B, LINE = 0xFF203B56;
+    static final int TEXT = 0xFFEAF3FB, MUTED = 0xFFA6B9CC, HINT = 0xFF718BA4;
+    static final int GREEN = 0xFF63C7F2, AMBER = 0xFFF2C66D, RED = 0xFFFF7185;
 
     static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
@@ -54,7 +55,7 @@ final class Ui {
         v.setText(t);
         v.setTextSize(sp);
         v.setTextColor(color);
-        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         return v;
     }
 
@@ -87,7 +88,7 @@ final class Ui {
         b.setText(text);
         b.setAllCaps(false);
         b.setTextSize(sp);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setMinHeight(0);
         b.setMinimumHeight(0);
         b.setMinWidth(0);

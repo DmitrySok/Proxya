@@ -66,13 +66,17 @@ public class ProxyVpnService extends VpnService implements Protector, TunEngine.
     private void runVpn() {
         try {
             Config cfg = Prefs.load(this);
+            if (Servers.migrationPending()) {
+                addLog("Подключение заблокировано: не удалось зашифровать старые учётные данные.");
+                return;
+            }
             if (cfg.server != null) {
                 cfg.server.addr = pickV4(cfg.server.host);   // до включения VPN
             }
             List<InetAddress> dns = systemDns();
 
             Builder b = new Builder();
-            b.setSession("MVV proxy");
+            b.setSession("Proxya");
             b.addAddress("10.8.0.2", 32);
             b.addRoute("0.0.0.0", 0);
             b.addAddress("fd00:8::2", 128);          // IPv6 заводим в туннель, движок его отбрасывает,

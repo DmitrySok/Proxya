@@ -14,6 +14,9 @@ import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.SSLParameters;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Соединение с прокси-сервером: HTTP/HTTPS (CONNECT), SOCKS4 и SOCKS5 с логином и паролем. */
 public final class Upstream {
@@ -50,11 +53,25 @@ public final class Upstream {
     private static Socket tls(Socket s, Config.Server c) throws IOException {
         SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
         SSLSocket ss = (SSLSocket) f.createSocket(s, c.host, c.port, true);
-        ss.startHandshake();
+        configureTls(ss, c.host);
         if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(c.host, ss.getSession())) {
             throw new IOException("Сертификат прокси не подходит к адресу сервера");
         }
         return ss;
+    }
+
+    /** Enforce TLS 1.2+ and HTTPS hostname verification for every TLS socket. */
+    private static void configureTls(SSLSocket socket, String hostname) throws IOException {
+        List<String> enabled = new ArrayList<>();
+        for (String protocol : socket.getSupportedProtocols()) {
+            if ("TLSv1.3".equals(protocol) || "TLSv1.2".equals(protocol)) enabled.add(protocol);
+        }
+        if (enabled.isEmpty()) throw new IOException("TLS 1.2 or newer is unavailable");
+        socket.setEnabledProtocols(enabled.toArray(new String[0]));
+        SSLParameters parameters = socket.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        socket.setSSLParameters(parameters);
+        socket.startHandshake();
     }
 
     private static int read(InputStream in) throws IOException {
@@ -181,7 +198,7 @@ public final class Upstream {
                 SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(tunnel, t[0], 443, true);
                 try {
                     ss.setSoTimeout(5000);
-                    ss.startHandshake();
+                    configureTls(ss, t[0]);
                     OutputStream o = ss.getOutputStream();
                     o.write(("GET " + t[1] + " HTTP/1.1\r\nHost: " + t[0] + "\r\nConnection: close\r\nUser-Agent: mvv-proxy\r\n\r\n")
                             .getBytes(StandardCharsets.ISO_8859_1));
