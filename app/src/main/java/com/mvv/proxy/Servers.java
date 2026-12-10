@@ -37,6 +37,10 @@ final class Servers {
     // чтобы не расшифровывать пароли через Keystore на каждый запрос списка
     private static String cacheRaw;
     private static List<Server> cache;
+    private static volatile boolean migrationPending;
+
+    static synchronized void clearCache() { cacheRaw = null; cache = null; }
+    static boolean migrationPending() { return migrationPending; }
 
     private static SharedPreferences sp(Context c) { return Prefs.sp(c); }
 
@@ -73,13 +77,17 @@ final class Servers {
                 s.pass = p.getString("pass", "");
                 out.add(s);
                 if (save(c, out)) {
-                    p.edit().putString(SEL, s.id).remove("pass").remove("user").apply();
+                    boolean cleared = p.edit().putString(SEL, s.id).remove("pass").remove("user").commit();
+                    migrationPending = !cleared;
+                } else {
+                    migrationPending = true;
                 }
             }
             return out;
         }
         String raw = p.getString(KEY, "[]");
         if (raw.equals(cacheRaw) && cache != null) return copyOf(cache);
+        boolean needsMigration = false;
         try {
             JSONArray a = new JSONArray(raw);
             for (int i = 0; i < a.length(); i++) {
@@ -90,13 +98,28 @@ final class Servers {
                 s.host = o.optString("host", "");
                 s.port = o.optInt("port", 1080);
                 s.user = o.optString("user", "");
-                s.pass = Vault.dec(o.optString("pass", ""));
+                String storedPass = o.optString("pass", "");
+                if (!storedPass.isEmpty() && !Vault.isEncrypted(storedPass)) needsMigration = true;
+                s.pass = Vault.dec(storedPass);
                 s.country = o.optString("country", "");
                 out.add(s);
             }
         } catch (JSONException ignored) { /* пустой список */ }
-        cacheRaw = raw;
-        cache = copyOf(out);
+        if (needsMigration) {
+            if (save(c, out)) {
+                cacheRaw = sp(c).getString(KEY, "[]");
+                cache = copyOf(out);
+                migrationPending = false;
+            } else {
+                cacheRaw = raw;
+                cache = copyOf(out);
+                migrationPending = true;
+            }
+        } else {
+            cacheRaw = raw;
+            cache = copyOf(out);
+            migrationPending = false;
+        }
         return out;
     }
 
@@ -108,8 +131,10 @@ final class Servers {
         } catch (JSONException | RuntimeException e) {
             return false;
         }
-        sp(c).edit().putString(KEY, a.toString()).apply();
-        cacheRaw = null;
+        if (!sp(c).edit().putString(KEY, a.toString()).commit()) return false;
+        cacheRaw = a.toString();
+        cache = copyOf(l);
+        migrationPending = false;
         return true;
     }
 

@@ -52,7 +52,9 @@ final class Vault {
         }
     }
 
-    /** Значения без префикса — старые, ещё не зашифрованные: вернём как есть, при следующем сохранении зашифруются. */
+    static boolean isEncrypted(String stored) { return stored != null && stored.startsWith(PREFIX); }
+
+    /** Значения без префикса — старые, ещё не зашифрованные: вернём как есть для миграции. */
     static synchronized String dec(String stored) {
         if (stored == null || stored.isEmpty()) return "";
         if (!stored.startsWith(PREFIX)) return stored;
