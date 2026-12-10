@@ -2,6 +2,7 @@ package com.mvv.proxy;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.AlertDialog;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -157,7 +158,7 @@ public class MainActivity extends Activity {
 
         /* кнопка */
         power = new PowerButton(this);
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(280), dp(280));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(224), dp(224));
         pl.gravity = Gravity.CENTER_HORIZONTAL;
         pl.topMargin = dp(10);
         power.setOnClickListener(v -> onToggle());
@@ -528,6 +529,13 @@ public class MainActivity extends Activity {
         final EditText pw = Ui.password(this, "");
         pw.setText(s.pass);
         box.addView(pw);
+
+        TextView transportWarning = Ui.text(this,
+                "Важно: SOCKS4, SOCKS5 и HTTP не шифруют логин и пароль между телефоном и прокси. "
+                + "Для защиты канала используйте HTTPS-прокси или доверенную сеть.",
+                11, Ui.AMBER, false);
+        transportWarning.setPadding(0, dp(8), 0, dp(2));
+        box.addView(transportWarning);
 
         final TextView err = Ui.text(this, "", 12, Ui.RED, false);
         err.setPadding(0, dp(10), 0, 0);
