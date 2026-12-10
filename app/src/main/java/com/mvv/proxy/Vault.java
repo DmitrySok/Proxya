@@ -64,7 +64,7 @@ final class Vault {
             c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
             return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            return "";
+            throw new IllegalStateException("vault_decrypt", e);
         }
     }
 }

@@ -88,6 +88,7 @@ final class Servers {
         String raw = p.getString(KEY, "[]");
         if (raw.equals(cacheRaw) && cache != null) return copyOf(cache);
         boolean needsMigration = false;
+        boolean decryptFailed = false;
         try {
             JSONArray a = new JSONArray(raw);
             for (int i = 0; i < a.length(); i++) {
@@ -100,11 +101,18 @@ final class Servers {
                 s.user = o.optString("user", "");
                 String storedPass = o.optString("pass", "");
                 if (!storedPass.isEmpty() && !Vault.isEncrypted(storedPass)) needsMigration = true;
-                s.pass = Vault.dec(storedPass);
+                try { s.pass = Vault.dec(storedPass); }
+                catch (RuntimeException decryptError) { decryptFailed = true; s.pass = ""; }
                 s.country = o.optString("country", "");
                 out.add(s);
             }
         } catch (JSONException ignored) { /* пустой список */ }
+        if (decryptFailed) {
+            cacheRaw = raw;
+            cache = copyOf(out);
+            migrationPending = true;
+            return out;
+        }
         if (needsMigration) {
             if (save(c, out)) {
                 cacheRaw = sp(c).getString(KEY, "[]");

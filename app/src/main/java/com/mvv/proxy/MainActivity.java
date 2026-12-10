@@ -2,7 +2,6 @@ package com.mvv.proxy;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.app.AlertDialog;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
 import android.content.Context;
